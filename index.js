@@ -438,6 +438,20 @@ addModeration('ban', 'I-ban ang user', PermissionFlagsBits.BanMembers, 'bannable
   { icon: '🔨', color: RED, frames: ['🎯 Tina-target.', '⚡ Inaangat ang ban hammer..', '🔨 Bina-ban...'] },
   async (i, member, reason) => { await member.ban({ reason }); return 'Na-ban'; });
 
+add('say', 'Magpadala ng mensahe bilang bot', async i => {
+  const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
+  if (!i.appPermissions.has(needed)) return warn(i, 'Kailangan ko ng View Channel at Send Messages.');
+  const message = i.options.getString('message', true);
+  const channel = i.options.getChannel('channel') ?? i.channel;
+  await deliver(i, 'Ipinapadala ang mensahe', async () => {
+    await channel.send({ content: message, allowedMentions: { parse: [] } });
+    return success(`${SHOP.emojis.verify} Naipadala na!`, `${SHOP.emojis.arrow} Napadala sa <#${channel.id}>:\n\n${message}`);
+  }, true);
+}, c => c
+  .addStringOption(o => o.setName('message').setDescription('Mensaheng ipapadala').setRequired(true).setMaxLength(2000))
+  .addChannelOption(o => o.setName('channel').setDescription('Channel (default: dito mismo)').addChannelTypes(ChannelType.GuildText)),
+PermissionFlagsBits.ManageMessages);
+
 
 add('announce', 'Magpadala ng announcement dito', async i => {
   const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
