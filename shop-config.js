@@ -22,7 +22,7 @@ module.exports = {
   // Mga paraan ng bayad. Ilagay ang sarili mong detalye.
   // Makikita ito ng lahat ng nasa ticket, kaya ang ilagay mo lang ay ang kailangan para makapagbayad
   payments: [
-    // { name: 'GCash', details: 'Pangalan at number mo' },
-    // { name: 'PayPal', details: 'PayPal link mo' }
+    // { name: 'GCash', details: 09536398656 },
+  
   ]
 };
