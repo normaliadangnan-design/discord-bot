@@ -269,7 +269,7 @@ const productList = () => SHOP.products.map(p =>
 
 add('products', 'Tingnan ang mga binebenta at presyo', async i => {
   await deliver(i, 'Binubuksan ang shop',
-    embed(`${SHOP.emojis.title} ${SHOP.name} Products`, productList()));
+    embed(`${SHOP.name} Products`, productList()));
 });
 
 add('payment', 'Ipakita ang paraan ng bayad (sa ticket, para sa staff)', async i => {
@@ -277,8 +277,8 @@ add('payment', 'Ipakita ang paraan ng bayad (sa ticket, para sa staff)', async i
   if (!ticket || !isStaff(i, ticket)) return warn(i, 'Staff lang ang puwede nito, at sa loob ng ticket.');
   if (!SHOP.payments.length) return warn(i, 'Wala pang payment method. Idagdag sa shop-config.js.');
   await deliver(i, 'Kinukuha ang payment details',
-    embed(`${SHOP.emojis.money} Paraan ng Bayad`,
-      SHOP.payments.map(p => `**${p.name}**\n${p.details}`).join('\n\n') +
+    embed('Paraan ng Bayad',
+      SHOP.payments.map(p => `${SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n') +
       '\n\n📸 Mag-send ng screenshot ng resibo rito pagkabayad. Hintayin ang kumpirmasyon ng staff.'));
 });
 
@@ -332,7 +332,7 @@ add('vouch', 'Mag-iwan ng review pagkatapos ng order', async i => {
       const item = data.credits[key][0];
       const number = (data.vouches[i.guildId] ?? 0) + 1;
       await channel.send({
-        embeds: [embed(`${SHOP.emojis.title} Vouch #${number}`,
+        embeds: [embed(`Vouch #${number}`,
           `${'⭐'.repeat(stars)}\n\n**Customer:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
           .setThumbnail(avatarOf(i.user)).setTimestamp()],
         allowedMentions: { parse: [] }
@@ -505,7 +505,7 @@ add('setup-verify', 'Maglagay ng verify button sa channel na ito', async i => {
   await deliver(i, 'Sine-setup', async () => {
     const image = await resolveImage(i);
     await sendPanel(i.channel, '✅ Verification', `Pindutin ang button para makuha ang <@&${role.id}> role.`,
-      button(`verify:${role.id}`, 'Verify', ButtonStyle.Success, '✅'), image);
+      button(`verify:${role.id}`, 'Verify', ButtonStyle.Success, SHOP.emojis.verify), image);
     return success('✅ Tapos na!', 'Naka-setup na ang verification.');
   }, true);
 }, c => addImageOptions(c.addRoleOption(o => o.setName('role').setDescription('Role na ibibigay').setRequired(true))),
@@ -537,7 +537,7 @@ const TICKET_TYPES = {
     ]
   },
   partner: {
-    label: 'Partnership', emoji: SHOP.emojis.arrow, color: 0xec4899, short: 'partner',
+    label: 'Partnership', emoji: SHOP.emojis.world, color: 0xec4899, short: 'partner',
     description: 'Makipag-partner sa shop',
     intro: [
       '**Ibigay ang detalye ng partnership:**',
@@ -725,16 +725,16 @@ async function createTicket(i, staffId, categoryId, typeKey) {
     // Nasa content ang mention dahil hindi nagpi-ping ang mention sa loob ng embed
     const message = await channel.send({
       content: `<@${i.user.id}> <@&${staffId}>`,
-      embeds: [embed(`${SPINNER[0]} ${type.emoji} Binubuksan ang ${type.label} ticket.`, `\`${bar(30)}\``, type.color)],
+      embeds: [embed(`${SPINNER[0]} Binubuksan ang ${type.label} ticket.`, `\`${bar(30)}\``, type.color)],
       allowedMentions: { users: [i.user.id], roles: [staffId] }
     });
     await sleep(SPEED);
-    await message.edit({ embeds: [embed(`${SPINNER[4]} ${type.emoji} Binubuksan ang ${type.label} ticket..`, `\`${bar(65)}\``, type.color)] });
+    await message.edit({ embeds: [embed(`${SPINNER[4]} Binubuksan ang ${type.label} ticket..`, `\`${bar(65)}\``, type.color)] });
     await sleep(SPEED);
-    await message.edit({ embeds: [embed(`${SPINNER[8]} ${type.emoji} Binubuksan ang ${type.label} ticket...`, `\`${bar(95)}\``, type.color)] });
+    await message.edit({ embeds: [embed(`${SPINNER[8]} Binubuksan ang ${type.label} ticket...`, `\`${bar(95)}\``, type.color)] });
     await sleep(SPEED);
-    const welcome = embed(`${type.emoji} ${type.label} Ticket`, [
-      `Hello <@${i.user.id}>! Salamat sa pagbubukas ng ticket.`,
+    const welcome = embed(`${type.label} Ticket`, [
+      `${type.emoji} Hello <@${i.user.id}>! Salamat sa pagbubukas ng ticket.`,
       '',
       ...type.intro,
       '',
@@ -752,7 +752,7 @@ async function createTicket(i, staffId, categoryId, typeKey) {
     await channel.delete('Pumalya ang pag-setup ng ticket').catch(console.error);
     throw err;
   }
-  return success(`${type.emoji} Nagawa ang ${type.label} ticket!`, `Pumunta sa <#${channel.id}>`);
+  return success(`Nagawa ang ${type.label} ticket!`, `Pumunta sa <#${channel.id}>`);
 }
 
 async function handleTicketOpen(i, typeKey, staffId, categoryId) {
