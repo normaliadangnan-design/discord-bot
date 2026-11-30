@@ -17,7 +17,7 @@ try {
 }
 
 const SHOP = require('./shop-config');
-const { DISCORD_TOKEN, WELCOME_CHANNEL_ID, VOUCH_CHANNEL_ID, CUSTOMER_ROLE_ID } = process.env;
+const { DISCORD_TOKEN, WELCOME_CHANNEL_ID, VOUCH_CHANNEL_ID, CUSTOMER_ROLE_ID, VERIFIED_ROLE_ID } = process.env;
 if (!DISCORD_TOKEN) {
   console.error('Walang DISCORD_TOKEN sa environment variables');
   process.exit(1);
@@ -335,29 +335,35 @@ add('done', 'Markahang tapos ang order sa ticket na ito (staff)', async i => {
 PermissionFlagsBits.ManageMessages);
 
 const vouching = new Set();
+const hasRole = (member, roleId) => Boolean(roleId) && member.roles.cache.has(roleId);
 
-add('vouch', 'Mag-iwan ng review pagkatapos ng order', async i => {
+add('vouch', 'Mag-iwan ng review sa shop', async i => {
   const key = `${i.guildId}:${i.user.id}`;
   if (!VOUCH_CHANNEL_ID) return warn(i, 'Wala pang vouch channel. Sabihan ang admin.');
-  const hasCredit = data.credits[key]?.length;
-  const hasRole = CUSTOMER_ROLE_ID && i.member.roles.cache.has(CUSTOMER_ROLE_ID);
-  if (!hasCredit && !hasRole) return warn(i, 'Makaka-vouch ka pagkatapos markahang tapos ng staff ang order mo.');
+
+  const isCustomer = hasRole(i.member, CUSTOMER_ROLE_ID);
+  const isVerified = hasRole(i.member, VERIFIED_ROLE_ID);
+  if (!data.credits[key]?.length && !isCustomer && !isVerified) {
+    return warn(i, 'Kailangan mo ng verify o customer role para makapag-vouch.');
+  }
   if (vouching.has(key)) return warn(i, 'Ipinapadala pa ang vouch mo.');
   vouching.add(key);
+
   try {
     const stars = i.options.getInteger('rating', true);
     const comment = i.options.getString('comment', true);
     await deliver(i, 'Ipinapadala ang vouch', async () => {
       const channel = await i.guild.channels.fetch(VOUCH_CHANNEL_ID);
-      const item = data.credits[key][0];
+      const credit = data.credits[key]?.[0]; // puwedeng wala
+      const item = credit ?? (isCustomer ? 'Customer (walang naka-record na item)' : 'Walang naka-record na order');
       const number = (data.vouches[i.guildId] ?? 0) + 1;
       await channel.send({
         embeds: [embed(`Vouch #${number}`,
-          `${'⭐'.repeat(stars)}\n\n**Customer:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
+          `${'⭐'.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
           .setThumbnail(avatarOf(i.user)).setTimestamp()],
         allowedMentions: { parse: [] }
       });
-      data.credits[key].shift();
+      if (credit !== undefined) data.credits[key].shift();
       data.vouches[i.guildId] = number;
       saveData();
       return success('💛 Salamat sa vouch!', `Nasa <#${channel.id}> na.`);
@@ -734,13 +740,14 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   if (!staff) return fail('Wala na ang staff role. Ipa-setup ulit sa admin.');
 
   // Dapat nasa bot ang lahat ng permission na ibibigay nito sa ticket channel
-  const needed = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'EmbedLinks', 'ManageChannels'];
+  const needed = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'EmbedLinks', 'ManageChannels', 'UseApplicationCommands'];
   if (!i.guild.members.me.permissions.has(needed.map(name => PermissionFlagsBits[name]))) {
-    return fail('Kulang ang permission ng bot. Kailangan: View Channels, Send Messages, Read Message History, Embed Links at Manage Channels.');
+    return fail('Kulang ang permission ng bot. Kailangan: View Channels, Send Messages, Read Message History, Embed Links, Manage Channels at Use Application Commands.');
   }
 
   const member = [
-    PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory
+    PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.UseApplicationCommands
   ];
   const channel = await i.guild.channels.create({
     name: `${type.short}-${i.user.username}`.slice(0, 90),
