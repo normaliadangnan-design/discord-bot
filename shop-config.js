@@ -5,26 +5,25 @@ module.exports = {
 
   // Palitan ng custom emoji mo, hal. '<a:arrow:1234567890123456789>' (GIF: '<a:arrow:ID>')
   emojis: {
-    title: '<a:weed:1576790166385852597>',
-    arrow: '<a:arrow:1576790662190202950>',
-    money: '<a:dollarsign:1576790349190529094>',
-    verify: '<a:verify:1576791687395676220>',
-    world: '<a:world:1576791994481639504>',
-    warning : '<a:warning:1576823034252361860>',
-    gcash: '<:gcash:1576823961868705936>'
+    title: '<a:weed:1576790166385852597>',       // 🌿 — para sa shop name/title
+    arrow: '<a:arrow:1576790662190202950>',       // ➤  — para sa product list
+    money: '<a:dollarsign:1576790349190529094>',  // 💵 — para sa presyo at payment
+    verify: '<a:verify:1576791687395676220>',     // ✅ — para sa verify button
+    world: '<a:world:1576791994481639504>',       // 🌐 — para sa partnership ticket
+    warning: '<a:warning:1576823034252361860>',   // ⚠️ — para sa mga babala
+    gcash: '<:gcash:1576823961868705936>'         // 💙 — para sa GCash payment
   },
 
   // Mga binebenta. Palitan ang price ng totoong presyo mo
   products: [
-    { name: 'Profile Website', price: 'Itanong sa ticket', description: 'Sariling profile page' },
-    { name: 'Discord Server Setup', price: 'Itanong sa ticket', description: 'Channels, roles at permissions' },
-    { name: 'Ticket Bot Setup', price: 'Itanong sa ticket', description: 'Ticket system para sa server mo' }
+    { name: 'Profile Website',     price: 'Itanong sa ticket', description: '🌐 Sariling profile page' },
+    { name: 'Discord Server Setup', price: 'Itanong sa ticket', description: '🛠️ Channels, roles at permissions' },
+    { name: 'Ticket Bot Setup',    price: 'Itanong sa ticket', description: '🎫 Ticket system para sa server mo' }
   ],
 
   // Mga paraan ng bayad. Ilagay ang sarili mong detalye.
   // Makikita ito ng lahat ng nasa ticket, kaya ang ilagay mo lang ay ang kailangan para makapagbayad
   payments: [
-    // { name: 'GCash', details: 09536398656 },
-  
+    { name: 'GCash', details: '📱 09536398656' }
   ]
 };
