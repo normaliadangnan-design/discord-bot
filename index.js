@@ -899,12 +899,20 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-// Welcome: isang send lang, may card na larawan
+// Welcome: isang send lang, may card na larawan at detalye ng account
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
   try {
     const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID);
     if (!channel?.isTextBased()) return;
+
+    // Petsa at oras ng pagsali, at detalye ng account
+    const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
+    const created = Math.floor(member.user.createdTimestamp / 1000);
+    const ageDays = Math.floor((Date.now() - member.user.createdTimestamp) / 86_400_000);
+    const accountType = member.user.bot ? '🤖 Bot'
+      : ageDays < 7 ? '🆕 Bagong account (wala pang 7 araw)'
+      : '👤 User account';
 
     const text = [
       `${SHOP.emojis.verify} **Welcome sa ${member.guild.name}!**`,
@@ -912,6 +920,13 @@ client.on(Events.GuildMemberAdd, async member => {
       `${SHOP.emojis.arrow} Ikaw ang member na **#${member.guild.memberCount}**, ${member}!`,
       `${SHOP.emojis.money} Tingnan ang aming mga serbisyo sa \`/products\``,
       `${SHOP.emojis.world} Mag-open ng ticket para mag-order!`,
+      '',
+      '**📋 Detalye ng Account**',
+      `**Username:** ${member.user.username}`,
+      `**ID:** \`${member.id}\``,
+      `**Uri:** ${accountType}`,
+      `**Ginawa ang account:** <t:${created}:F> (<t:${created}:R>)`,
+      `**Sumali:** <t:${joined}:F>`,
       '',
       `${SHOP.emojis.warning} Basahin ang rules bago mag-order.`
     ].join('\n');
@@ -943,7 +958,6 @@ client.on(Events.GuildMemberAdd, async member => {
     console.error('Welcome error:', err.message);
   }
 });
-
 client.on(Events.Error, err => console.error('Client error:', err));
 process.on('unhandledRejection', err => console.error('Unhandled error:', err));
 
