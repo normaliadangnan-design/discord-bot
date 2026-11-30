@@ -9,7 +9,9 @@ module.exports = {
     arrow: '<a:arrow:1576790662190202950>',
     money: '<a:dollarsign:1576790349190529094>',
     verify: '<a:verify:1576791687395676220>',
-    world: '<a:world:1576791994481639504>'
+    world: '<a:world:1576791994481639504>',
+    warning : '<a:warning:1576823034252361860>',
+    gcash: '<:gcash:1576823961868705936>'
   },
 
   // Mga binebenta. Palitan ang price ng totoong presyo mo
