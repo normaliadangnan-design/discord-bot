@@ -903,13 +903,18 @@ client.on(Events.GuildMemberAdd, async member => {
   try {
     const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID);
     if (!channel?.isTextBased()) return;
-    const welcome = text => embed('🎉 Bagong Member!', text).setThumbnail(member.user.displayAvatarURL({ size: 256 }));
-    const message = await channel.send({ content: `${member}`, embeds: [welcome('👋 ...')] });
-    for (const text of ['👋 Welcome...', '👋 Welcome sa server...']) {
-      await sleep(400);
+    const welcome = text => embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e)
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+    const message = await channel.send({ content: `${member}`, embeds: [welcome('⠋ Pumapasok na...')] });
+    for (const text of [
+      '⠙ Pumapasok na...',
+      '⠹ Halos nandoon na...',
+      '⠸ Sandali na lang...'
+    ]) {
+      await sleep(350);
       await message.edit({ embeds: [welcome(text)] });
     }
-    await sleep(400);
+    await sleep(350);
 
     let card = null;
     if (canvasLib) {
@@ -925,12 +930,29 @@ client.on(Events.GuildMemberAdd, async member => {
         console.error('Welcome card error:', err.message);
       }
     }
-    const text = `🥳 Welcome sa **${member.guild.name}**, ${member}!\nIkaw ang member **#${member.guild.memberCount}**.`;
+
+    const text = [
+      `${SHOP.emojis.verify} **Welcome sa ${member.guild.name}!**`,
+      '',
+      `${SHOP.emojis.arrow} Ikaw ang member na **#${member.guild.memberCount}**, ${member}!`,
+      `${SHOP.emojis.money} Tingnan ang aming mga serbisyo sa \`/products\``,
+      `${SHOP.emojis.world} Mag-open ng ticket para mag-order!`,
+      '',
+      `${SHOP.emojis.warning} Basahin ang rules bago mag-order.`
+    ].join('\n');
+
     if (card) {
-      await message.edit({ embeds: [embed('🎉 Bagong Member!', text, GREEN).setImage('attachment://welcome.png')], files: [card] });
+      await message.edit({
+        embeds: [embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e).setImage('attachment://welcome.png')],
+        files: [card]
+      });
     } else {
-      await message.edit({ embeds: [welcome(text)] });
+      await message.edit({
+        embeds: [embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e)
+          .setThumbnail(member.user.displayAvatarURL({ size: 256 }))]
+      });
     }
+
     for (const e of ['👋', '🎉', '🥳']) {
       await sleep(300);
       await message.react(e).catch(() => {});
