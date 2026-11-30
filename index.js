@@ -290,9 +290,9 @@ add('price', 'Tingnan ang presyo ng mga serbisyo', async i => {
   ));
 });
 
-add('payment', 'Ipakita ang paraan ng bayad (sa ticket, para sa staff)', async i => {
+add('payment', 'Ipakita ang paraan ng bayad (sa loob ng ticket)', async i => {
   const ticket = ticketInfo(i.channel);
-  if (!ticket || !isStaff(i, ticket)) return warn(i, 'Staff lang ang puwede nito, at sa loob ng ticket.');
+  if (!ticket) return warn(i, 'Sa loob lang ng ticket ito puwede.');
   if (!SHOP.payments.length) return warn(i, 'Wala pang payment method. Idagdag sa shop-config.js.');
   await deliver(i, 'Kinukuha ang payment details',
     embed('Paraan ng Bayad',
@@ -339,7 +339,9 @@ const vouching = new Set();
 add('vouch', 'Mag-iwan ng review pagkatapos ng order', async i => {
   const key = `${i.guildId}:${i.user.id}`;
   if (!VOUCH_CHANNEL_ID) return warn(i, 'Wala pang vouch channel. Sabihan ang admin.');
-  if (!data.credits[key]?.length) return warn(i, 'Makaka-vouch ka pagkatapos markahang tapos ng staff ang order mo.');
+  const hasCredit = data.credits[key]?.length;
+  const hasRole = CUSTOMER_ROLE_ID && i.member.roles.cache.has(CUSTOMER_ROLE_ID);
+  if (!hasCredit && !hasRole) return warn(i, 'Makaka-vouch ka pagkatapos markahang tapos ng staff ang order mo.');
   if (vouching.has(key)) return warn(i, 'Ipinapadala pa ang vouch mo.');
   vouching.add(key);
   try {
@@ -804,8 +806,8 @@ async function handleTicketOpen(i, typeKey, staffId, categoryId) {
 function ticketAccess(i) {
   const [tag, ownerId, staffId] = (i.channel.topic ?? '').split(':');
   if (tag !== 'ticket') return false;
-  return i.user.id === ownerId || i.member.roles.cache.has(staffId) ||
-    i.memberPermissions.has(PermissionFlagsBits.ManageChannels);
+  return i.memberPermissions.has(PermissionFlagsBits.Administrator) ||
+    i.member.roles.cache.has(staffId);
 }
 
 async function handleTicketClose(i) {
