@@ -3,11 +3,13 @@ module.exports = {
   name: 'HUNNID SHOP',
   color: 0xf5c451,
 
-  // Palitan ng custom emoji mo, hal. '<:arrow:1234567890123456789>' (GIF: '<a:arrow:ID>')
+  // Palitan ng custom emoji mo, hal. '<a:arrow:1234567890123456789>' (GIF: '<a:arrow:ID>')
   emojis: {
-    title: '👑',
-    arrow: '➡️',
-    money: '💲'
+    title: '<a:weed:1576790166385852597>',
+    arrow: '<a:arrow:1576790662190202950>',
+    money: '<a:dollarsign:1576790349190529094>',
+    verify: '<a:verify:1576791687395676220>',
+    world: '<a:world:1576791994481639504>'
   },
 
   // Mga binebenta. Palitan ang price ng totoong presyo mo
