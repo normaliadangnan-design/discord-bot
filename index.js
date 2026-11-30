@@ -272,6 +272,24 @@ add('products', 'Tingnan ang mga binebenta at presyo', async i => {
     embed(`${SHOP.name} Products`, productList()));
 });
 
+add('price', 'Tingnan ang presyo ng mga serbisyo', async i => {
+  await deliver(i, 'Kinukuha ang presyo', embed(
+    `${SHOP.emojis.title} Listahan ng Presyo`,
+    [
+      `${SHOP.emojis.arrow} **TICKET BOT SETUP**`,
+      `${SHOP.emojis.money} Presyo: **₱200**`,
+      '',
+      `${SHOP.emojis.arrow} **SERVER SETUP: BASIC**`,
+      `${SHOP.emojis.money} Presyo: **₱150**`,
+      '',
+      `${SHOP.emojis.arrow} **PROFILE WEBSITE**`,
+      `${SHOP.emojis.money} Presyo: **₱350**`,
+      '',
+      `${SHOP.emojis.gcash} Bayad via **GCash** • ${SHOP.emojis.warning} Magbayad lang sa loob ng ticket!`
+    ].join('\n')
+  ));
+});
+
 add('payment', 'Ipakita ang paraan ng bayad (sa ticket, para sa staff)', async i => {
   const ticket = ticketInfo(i.channel);
   if (!ticket || !isStaff(i, ticket)) return warn(i, 'Staff lang ang puwede nito, at sa loob ng ticket.');
@@ -504,7 +522,7 @@ add('setup-verify', 'Maglagay ng verify button sa channel na ito', async i => {
   if (problem) return warn(i, problem);
   await deliver(i, 'Sine-setup', async () => {
     const image = await resolveImage(i);
-    await sendPanel(i.channel, '✅ Verification', `Pindutin ang button para makuha ang <@&${role.id}> role.`,
+    await sendPanel(i.channel, `${SHOP.emojis.verify} Verification`, `${SHOP.emojis.arrow} Pindutin ang button para makuha ang <@&${role.id}> role.`,
       button(`verify:${role.id}`, 'Verify', ButtonStyle.Success, SHOP.emojis.verify), image);
     return success('✅ Tapos na!', 'Naka-setup na ang verification.');
   }, true);
@@ -733,7 +751,7 @@ async function createTicket(i, staffId, categoryId, typeKey) {
     await sleep(SPEED);
     await message.edit({ embeds: [embed(`${SPINNER[8]} Binubuksan ang ${type.label} ticket...`, `\`${bar(95)}\``, type.color)] });
     await sleep(SPEED);
-    const welcome = embed(`${type.label} Ticket`, [
+    const welcome = embed(`${SHOP.emojis.title} ${type.label} Ticket`, [
       `${type.emoji} Hello <@${i.user.id}>! Salamat sa pagbubukas ng ticket.`,
       '',
       ...type.intro,
