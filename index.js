@@ -899,39 +899,12 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-// Welcome: animated, may card na larawan, at reactions
+// Welcome: isang send lang, may card na larawan
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
   try {
     const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID);
     if (!channel?.isTextBased()) return;
-    const welcome = text => embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e)
-      .setThumbnail(member.user.displayAvatarURL({ size: 256 }));
-    const message = await channel.send({ content: `${member}`, embeds: [welcome('⠋ Pumapasok na...')] });
-    for (const text of [
-      '⠙ Pumapasok na...',
-      '⠹ Halos nandoon na...',
-      '⠸ Sandali na lang...'
-    ]) {
-      await sleep(350);
-      await message.edit({ embeds: [welcome(text)] });
-    }
-    await sleep(350);
-
-    let card = null;
-    if (canvasLib) {
-      try {
-        card = new AttachmentBuilder(await drawCard({
-          avatarUrl: avatarOf(member.user),
-          title: member.displayName,
-          subtitle: `Welcome sa ${SHOP.name}! 🛒`,
-          footer: `Member #${member.guild.memberCount} • ${member.guild.name}`,
-          accent: '#f5c451'
-        }), { name: 'welcome.png' });
-      } catch (err) {
-        console.error('Welcome card error:', err.message);
-      }
-    }
 
     const text = [
       `${SHOP.emojis.verify} **Welcome sa ${member.guild.name}!**`,
@@ -943,22 +916,29 @@ client.on(Events.GuildMemberAdd, async member => {
       `${SHOP.emojis.warning} Basahin ang rules bago mag-order.`
     ].join('\n');
 
-    if (card) {
-      await message.edit({
-        embeds: [embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e).setImage('attachment://welcome.png')],
-        files: [card]
-      });
-    } else {
-      await message.edit({
-        embeds: [embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e)
-          .setThumbnail(member.user.displayAvatarURL({ size: 256 }))]
-      });
+    const welcome = embed(`${SHOP.emojis.title} Bagong Member!`, text, 0x3a1d6e);
+    const files = [];
+
+    if (canvasLib) {
+      try {
+        const card = await drawCard({
+          avatarUrl: avatarOf(member.user),
+          title: member.displayName,
+          subtitle: `Welcome sa ${SHOP.name}! 🛒`,
+          footer: `Member #${member.guild.memberCount} • ${member.guild.name}`,
+          accent: '#f5c451'
+        });
+        files.push(new AttachmentBuilder(card, { name: 'welcome.png' }));
+        welcome.setImage('attachment://welcome.png');
+      } catch (err) {
+        console.error('Welcome card error:', err.message);
+      }
     }
 
-    for (const e of ['👋', '🎉', '🥳']) {
-      await sleep(300);
-      await message.react(e).catch(() => {});
-    }
+    // Kapag walang card, avatar na lang bilang thumbnail
+    if (!files.length) welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+
+    await channel.send({ content: `${member}`, embeds: [welcome], files });
   } catch (err) {
     console.error('Welcome error:', err.message);
   }
