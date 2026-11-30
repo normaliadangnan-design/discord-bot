@@ -5,7 +5,7 @@ const {
   Client, GatewayIntentBits, Events, SlashCommandBuilder, EmbedBuilder,
   PermissionFlagsBits, MessageFlags, ActivityType, InteractionContextType,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ComponentType, AttachmentBuilder,
-  StringSelectMenuBuilder
+  ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MediaGalleryBuilder
 } = require('discord.js');
 
 // Optional ang canvas. Kapag wala, text embed ang gagamitin imbes na larawan
@@ -13,40 +13,29 @@ let canvasLib = null;
 try {
   canvasLib = require('@napi-rs/canvas');
 } catch {
-  console.warn('Walang @napi-rs/canvas. Mag-run ng: npm i @napi-rs/canvas (para sa welcome at rank card)');
+  console.warn('Walang @napi-rs/canvas. Mag-run ng: npm i @napi-rs/canvas (para sa welcome card)');
 }
 
-const { DISCORD_TOKEN, WELCOME_CHANNEL_ID } = process.env;
+const SHOP = require('./shop-config');
+const { DISCORD_TOKEN, WELCOME_CHANNEL_ID, VOUCH_CHANNEL_ID, CUSTOMER_ROLE_ID } = process.env;
 if (!DISCORD_TOKEN) {
   console.error('Walang DISCORD_TOKEN sa environment variables');
   process.exit(1);
 }
 
-// GuildMessages (hindi privileged) ay para sa XP system. GuildMembers (privileged) ay para lang sa welcome
-const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages];
+// GuildMembers (privileged) ay para lang sa welcome
+const intents = [GatewayIntentBits.Guilds];
 if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = 0x8b5cf6;
+const COLOR = SHOP.color;
 const GREEN = 0x22c55e;
 const RED = 0xef4444;
 const YELLOW = 0xf59e0b;
-const COLORS = [COLOR, 0xec4899, 0x3b82f6, GREEN];
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-const NUM = ['0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 const SPEED = 300; // bilis ng animation sa milliseconds (mas mababa = mas mabilis)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const pick = list => list[Math.floor(Math.random() * list.length)];
-const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-const shuffle = list => {
-  const a = [...list];
-  for (let n = a.length - 1; n > 0; n--) {
-    const j = randInt(0, n);
-    [a[n], a[j]] = [a[j], a[n]];
-  }
-  return a;
-};
 const embed = (title, text, color = COLOR) => {
   const e = new EmbedBuilder().setColor(color).setTitle(title);
   if (text) e.setDescription(text);
@@ -81,8 +70,7 @@ const deliver = (i, label, final, ephemeral = false) =>
 
 // Animated na private message (error o paalala)
 const warn = (i, text) => deliver(i, 'Sinusuri', fail(text), true);
-
-/* ========== Canvas cards (welcome at rank) ========== */
+/* ========== Canvas cards (welcome) ========== */
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -100,7 +88,7 @@ function fitText(ctx, text, maxWidth) {
   return `${t}…`;
 }
 
-async function drawCard({ avatarUrl, title, subtitle, footer, progress, progressText, accent = '#8b5cf6' }) {
+async function drawCard({ avatarUrl, title, subtitle, footer, progress, progressText, accent = '#f5c451' }) {
   const { createCanvas, loadImage } = canvasLib;
   const W = 900;
   const H = 300;
@@ -109,8 +97,8 @@ async function drawCard({ avatarUrl, title, subtitle, footer, progress, progress
 
   // Background
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#1e1b4b');
-  bg.addColorStop(1, '#4c1d95');
+  bg.addColorStop(0, '#050308');
+  bg.addColorStop(1, '#3a1d6e');
   roundRect(ctx, 0, 0, W, H, 32);
   ctx.fillStyle = bg;
   ctx.fill();
@@ -158,7 +146,7 @@ async function drawCard({ avatarUrl, title, subtitle, footer, progress, progress
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 50px sans-serif';
   ctx.fillText(fitText(ctx, title, maxW), x, 110);
-  ctx.fillStyle = '#c4b5fd';
+  ctx.fillStyle = '#f5c451';
   ctx.font = '30px sans-serif';
   ctx.fillText(fitText(ctx, subtitle, maxW), x, 160);
 
@@ -187,129 +175,6 @@ async function drawCard({ avatarUrl, title, subtitle, footer, progress, progress
 
 const avatarOf = user => user.displayAvatarURL({ extension: 'png', size: 256 });
 
-/* ========== XP / Level system ========== */
-const DATA_DIR = path.join(__dirname, 'data');
-const XP_FILE = path.join(DATA_DIR, 'xp.json');
-const XP_COOLDOWN = 60_000;
-const xpCooldown = new Map();
-
-function loadXp() {
-  try {
-    return JSON.parse(fs.readFileSync(XP_FILE, 'utf8'));
-  } catch {
-    return {};
-  }
-}
-const xpData = loadXp();
-
-let saveTimer = null;
-function saveXpSoon() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(async () => {
-    saveTimer = null;
-    try {
-      await fs.promises.mkdir(DATA_DIR, { recursive: true });
-      await fs.promises.writeFile(`${XP_FILE}.tmp`, JSON.stringify(xpData));
-      await fs.promises.rename(`${XP_FILE}.tmp`, XP_FILE);
-    } catch (err) {
-      console.error('Hindi ma-save ang XP:', err.message);
-    }
-  }, 5000);
-}
-function saveXpNow() {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(XP_FILE, JSON.stringify(xpData));
-  } catch (err) {
-    console.error('Hindi ma-save ang XP:', err.message);
-  }
-}
-for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => { saveXpNow(); process.exit(0); });
-}
-
-const xpNeeded = level => 5 * level * level + 50 * level + 100; // XP para umakyat mula level na ito
-
-function peekUser(guildId, userId) {
-  return xpData[guildId]?.[userId] ?? { xp: 0, level: 0, total: 0 };
-}
-
-function addXp(guildId, userId, amount) {
-  const guild = (xpData[guildId] ??= {});
-  const user = (guild[userId] ??= { xp: 0, level: 0, total: 0 });
-  user.xp += amount;
-  user.total += amount;
-  let leveled = false;
-  while (user.xp >= xpNeeded(user.level)) {
-    user.xp -= xpNeeded(user.level);
-    user.level++;
-    leveled = true;
-  }
-  saveXpSoon();
-  return { leveled, user };
-}
-
-function rankOf(guildId, userId) {
-  const sorted = Object.entries(xpData[guildId] ?? {}).sort((a, b) => b[1].total - a[1].total);
-  const index = sorted.findIndex(([id]) => id === userId);
-  return index === -1 ? null : index + 1;
-}
-
-// Rank card (larawan kung may canvas, text kung wala)
-async function rankPayload(user, guildId) {
-  const d = peekUser(guildId, user.id);
-  const need = xpNeeded(d.level);
-  const rank = rankOf(guildId, user.id);
-  const title = `📈 Rank ni ${user.username}`;
-  if (canvasLib) {
-    try {
-      const buffer = await drawCard({
-        avatarUrl: avatarOf(user),
-        title: user.username,
-        subtitle: `Level ${d.level}  •  Rank ${rank ? `#${rank}` : 'wala pa'}`,
-        progress: d.xp / need,
-        progressText: `${d.xp} / ${need} XP  (kabuuan: ${d.total})`
-      });
-      return {
-        embeds: [embed(title).setImage('attachment://rank.png')],
-        files: [new AttachmentBuilder(buffer, { name: 'rank.png' })]
-      };
-    } catch (err) {
-      console.error('Rank card error:', err.message);
-    }
-  }
-  return {
-    embeds: [embed(title,
-      `**Level:** ${d.level}\n**Rank:** ${rank ? `#${rank}` : 'wala pa'}\n` +
-      `\`${bar((d.xp / need) * 100)}\` ${d.xp} / ${need} XP`).setThumbnail(avatarOf(user))]
-  };
-}
-
-async function announceLevelUp(m, data) {
-  const perms = m.channel.permissionsFor(client.user);
-  if (!perms?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return;
-  const msg = await m.channel.send({
-    content: `${m.author}`,
-    embeds: [notice(`${SPINNER[0]} Level up.`, `\`${bar(30)}\``)],
-    allowedMentions: { users: [m.author.id] }
-  });
-  await sleep(SPEED);
-  await msg.edit({ embeds: [embed(`${SPINNER[3]} Level up..`, `\`${bar(65)}\``, 0xec4899)] });
-  await sleep(SPEED);
-  await msg.edit({ embeds: [embed(`${SPINNER[6]} Level up...`, `\`${bar(95)}\``, 0x3b82f6)] });
-  await sleep(SPEED);
-  const card = await rankPayload(m.author, m.guildId);
-  const final = success('🎉 LEVEL UP!', `${m.author} ay umabot sa **Level ${data.level}**!`);
-  if (card.files) final.setImage('attachment://rank.png');
-  await msg.edit({ embeds: [final], files: card.files ?? [] });
-  if (perms.has(PermissionFlagsBits.AddReactions)) {
-    for (const e of ['🎉', '🔥', '⬆️']) {
-      await msg.react(e).catch(() => {});
-      await sleep(250);
-    }
-  }
-}
-
 /* ========== Commands ========== */
 const commands = new Map();
 
@@ -329,16 +194,10 @@ add('help', 'Listahan ng commands', async i => {
   await deliver(i, 'Binubuksan ang menu', embed('📖 Mga Command', list.join('\n')), true);
 });
 
+
 add('ping', 'Tingnan ang bilis ng bot', async i => {
   const ping = client.ws.ping < 0 ? 'sinusukat pa' : `${Math.round(client.ws.ping)}ms`;
-  await animate(i,
-    [embed('🏓 Ping.'), embed('🏓 Ping..'), embed('🏓 Ping...')],
-    embed('🏓 Pong!', `Latency: **${ping}**`), SPEED);
-});
-
-add('uptime', 'Gaano na katagal online ang bot', async i => {
-  const since = Math.floor((Date.now() - client.uptime) / 1000);
-  await deliver(i, 'Kinukuha ang uptime', embed('⏱️ Uptime', `Online mula <t:${since}:R>`));
+  await deliver(i, 'Sinusukat', embed('🏓 Pong!', `Latency: **${ping}**`));
 });
 
 add('avatar', 'Ipakita ang avatar', async i => {
@@ -374,403 +233,121 @@ add('serverinfo', 'Info ng server', async i => {
   });
 });
 
-add('say', 'Magsalita ang bot', async i => {
-  await deliver(i, 'Nagta-type', embed('💬 Mensahe', i.options.getString('message', true)));
-}, c => c.addStringOption(o => o.setName('message').setDescription('Sasabihin').setRequired(true).setMaxLength(2000)),
+/* ========== Shop data (orders at vouch) ========== */
+const DATA_DIR = path.join(__dirname, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'shop.json');
+
+function loadData() {
+  const empty = { done: {}, credits: {}, vouches: {} };
+  try {
+    return { ...empty, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
+  } catch (err) {
+    // Kapag sira ang file, huminto para hindi ito mapatungan ng blangko
+    if (err.code !== 'ENOENT') throw err;
+    return empty;
+  }
+}
+const data = loadData();
+
+function saveData() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(`${DATA_FILE}.tmp`, JSON.stringify(data, null, 2));
+  fs.renameSync(`${DATA_FILE}.tmp`, DATA_FILE);
+}
+
+// Basahin ang topic ng ticket channel (null kung hindi ticket)
+function ticketInfo(channel) {
+  const [tag, ownerId, staffId, type] = (channel?.topic ?? '').split(':');
+  return tag === 'ticket' ? { ownerId, staffId, type } : null;
+}
+const isStaff = (i, ticket) => i.member.roles.cache.has(ticket.staffId) ||
+  i.memberPermissions.has(PermissionFlagsBits.ManageChannels);
+
+/* ========== Shop commands ========== */
+const productList = () => SHOP.products.map(p =>
+  `${SHOP.emojis.arrow} **${p.name}**\n${p.description}\n${SHOP.emojis.money} ${p.price}`).join('\n\n') || 'Wala pang produkto.';
+
+add('products', 'Tingnan ang mga binebenta at presyo', async i => {
+  await deliver(i, 'Binubuksan ang shop',
+    embed(`${SHOP.emojis.title} ${SHOP.name} Products`, productList()));
+});
+
+add('payment', 'Ipakita ang paraan ng bayad (sa ticket, para sa staff)', async i => {
+  const ticket = ticketInfo(i.channel);
+  if (!ticket || !isStaff(i, ticket)) return warn(i, 'Staff lang ang puwede nito, at sa loob ng ticket.');
+  if (!SHOP.payments.length) return warn(i, 'Wala pang payment method. Idagdag sa shop-config.js.');
+  await deliver(i, 'Kinukuha ang payment details',
+    embed(`${SHOP.emojis.money} Paraan ng Bayad`,
+      SHOP.payments.map(p => `**${p.name}**\n${p.details}`).join('\n\n') +
+      '\n\n📸 Mag-send ng screenshot ng resibo rito pagkabayad. Hintayin ang kumpirmasyon ng staff.'));
+});
+
+add('done', 'Markahang tapos ang order sa ticket na ito (staff)', async i => {
+  const ticket = ticketInfo(i.channel);
+  if (!ticket || ticket.type !== 'order') return warn(i, 'Sa loob lang ng order ticket ito puwede.');
+  if (!isStaff(i, ticket)) return warn(i, 'Staff lang ang puwede nito.');
+  if (ticket.ownerId === i.user.id) return warn(i, 'Hindi mo puwedeng markahan ang sarili mong order.');
+  if (data.done[i.channelId]) return warn(i, 'Namarkahan na ang order na ito.');
+  const item = i.options.getString('item', true);
+
+  // I-save agad bago ang animation para hindi madoble
+  const key = `${i.guildId}:${ticket.ownerId}`;
+  data.done[i.channelId] = true;
+  (data.credits[key] ??= []).push(item);
+  saveData();
+
+  let roleNote = '';
+  await deliver(i, 'Tinatapos ang order', async () => {
+    if (CUSTOMER_ROLE_ID) {
+      try {
+        const role = await i.guild.roles.fetch(CUSTOMER_ROLE_ID);
+        if (!safeRole(i.guild, role)) throw new Error('Hindi ligtas o hindi maibigay ang role');
+        const member = await i.guild.members.fetch(ticket.ownerId);
+        await member.roles.add(role, 'Tapos na ang order');
+        roleNote = `\n🏷️ Naibigay ang <@&${role.id}> role.`;
+      } catch (err) {
+        console.error('Customer role error:', err.message);
+        roleNote = '\n⚠️ Hindi naibigay ang customer role.';
+      }
+    }
+    return success('✅ Tapos na ang order!',
+      `**Customer:** <@${ticket.ownerId}>\n**Item:** ${item}${roleNote}\n\n⭐ Salamat! Puwede ka nang mag-\`/vouch\`.`);
+  });
+}, c => c.addStringOption(o => o.setName('item').setDescription('Ano ang nabili').setRequired(true).setMaxLength(200)),
 PermissionFlagsBits.ManageMessages);
 
-add('poll', 'Gumawa ng botohan (24 oras)', async i => {
-  // Hindi puwedeng idagdag ang poll sa pag-edit, kaya bagong message ito pagkatapos ng animation
-  await deliver(i, 'Ginagawa ang botohan', success('📊 Handa na ang botohan!', 'Nasa ibaba ang botohan.'));
-  await i.followUp({
-    poll: {
-      question: { text: i.options.getString('tanong', true) },
-      answers: ['a', 'b'].map(k => ({ text: i.options.getString(k, true) })),
-      duration: 24,
-      allowMultiselect: false
-    }
-  });
-}, c => c
-  .addStringOption(o => o.setName('tanong').setDescription('Tanong').setRequired(true).setMaxLength(300))
-  .addStringOption(o => o.setName('a').setDescription('Unang sagot').setRequired(true).setMaxLength(55))
-  .addStringOption(o => o.setName('b').setDescription('Pangalawang sagot').setRequired(true).setMaxLength(55)));
+const vouching = new Set();
 
-/* ----- Live dashboard (auto-refresh tuwing 10s, 2 minuto) ----- */
-const DASH_EVERY = 10_000;
-const DASH_DURATION = 120_000;
-const liveDashboards = new Set(); // isa lang kada user
-
-function dashboardPayload(endsAt, tick) {
-  const members = client.guilds.cache.reduce((a, g) => a + g.memberCount, 0);
-  const ping = client.ws.ping < 0 ? 0 : Math.round(client.ws.ping);
-  const ram = process.memoryUsage().heapUsed / 1048576;
-  const since = Math.floor((Date.now() - client.uptime) / 1000);
-  const pingColor = ping < 150 ? '32' : ping < 300 ? '33' : '31';
-  const health = Math.max(10, 100 - Math.round(ping / 5));
-  const e = embed(`${SPINNER[tick % SPINNER.length]} Live Dashboard`, [
-    '```ansi',
-    `\u001b[1;${pingColor}m● ONLINE\u001b[0m  \u001b[1;37m${ping}ms\u001b[0m`,
-    '```',
-    `\`${bar(health)}\` latency health`,
-    `🔄 Auto-refresh tuwing ${DASH_EVERY / 1000}s • tapos <t:${Math.floor(endsAt / 1000)}:R>`
-  ].join('\n'), COLORS[tick % COLORS.length]).addFields(
-    { name: '🌐 Servers', value: `${client.guilds.cache.size}`, inline: true },
-    { name: '👥 Members', value: `${members}`, inline: true },
-    { name: '🧠 RAM', value: `${ram.toFixed(1)} MB`, inline: true },
-    { name: '⏱️ Online mula', value: `<t:${since}:R>`, inline: true }
-  );
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('local:dash_stop').setLabel('Itigil').setStyle(ButtonStyle.Danger).setEmoji('⏹️'));
-  return { embeds: [e], components: [row] };
-}
-
-add('dashboard', 'Live dashboard na kusang nag-a-update', async i => {
-  if (liveDashboards.has(i.user.id)) return warn(i, 'May bukas ka nang live dashboard.');
-  liveDashboards.add(i.user.id);
+add('vouch', 'Mag-iwan ng review pagkatapos ng order', async i => {
+  const key = `${i.guildId}:${i.user.id}`;
+  if (!VOUCH_CHANNEL_ID) return warn(i, 'Wala pang vouch channel. Sabihan ang admin.');
+  if (!data.credits[key]?.length) return warn(i, 'Makaka-vouch ka pagkatapos markahang tapos ng staff ang order mo.');
+  if (vouching.has(key)) return warn(i, 'Ipinapadala pa ang vouch mo.');
+  vouching.add(key);
   try {
-    let endsAt = 0;
-    await deliver(i, 'Binubuksan ang dashboard', () => {
-      endsAt = Date.now() + DASH_DURATION;
-      return dashboardPayload(endsAt, 0);
-    });
-    const msg = await i.fetchReply();
-    let stopped = false;
-    const col = msg.createMessageComponentCollector({ componentType: ComponentType.Button, time: DASH_DURATION + 15_000 });
-    col.on('collect', async b => {
-      if (b.customId !== 'local:dash_stop') return;
-      if (b.user.id !== i.user.id) return b.reply(secret('Hindi sa iyo ang dashboard na ito.')).catch(() => {});
-      stopped = true;
-      col.stop();
-      await b.update({ embeds: [notice('⏹️ Itinigil', 'Gamitin ulit ang /dashboard.')], components: [] }).catch(() => {});
-    });
-    let tick = 0;
-    while (!stopped && Date.now() + DASH_EVERY <= endsAt + 1000) {
-      await sleep(DASH_EVERY);
-      if (stopped) break;
-      try {
-        await i.editReply(dashboardPayload(endsAt, ++tick));
-      } catch {
-        stopped = true; // nabura ang message o pumutok ang token
-      }
-    }
-    col.stop();
-    if (!stopped) {
-      await i.editReply({ embeds: [notice('⏹️ Tapos na ang live view', 'Gamitin ulit ang /dashboard.')], components: [] }).catch(() => {});
-    }
+    const stars = i.options.getInteger('rating', true);
+    const comment = i.options.getString('comment', true);
+    await deliver(i, 'Ipinapadala ang vouch', async () => {
+      const channel = await i.guild.channels.fetch(VOUCH_CHANNEL_ID);
+      const item = data.credits[key][0];
+      const number = (data.vouches[i.guildId] ?? 0) + 1;
+      await channel.send({
+        embeds: [embed(`${SHOP.emojis.title} Vouch #${number}`,
+          `${'⭐'.repeat(stars)}\n\n**Customer:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
+          .setThumbnail(avatarOf(i.user)).setTimestamp()],
+        allowedMentions: { parse: [] }
+      });
+      data.credits[key].shift();
+      data.vouches[i.guildId] = number;
+      saveData();
+      return success('💛 Salamat sa vouch!', `Nasa <#${channel.id}> na.`);
+    }, true);
   } finally {
-    liveDashboards.delete(i.user.id);
+    vouching.delete(key);
   }
-});
-
-/* ----- XP at levels ----- */
-add('rank', 'Ipakita ang rank card', async i => {
-  const user = i.options.getUser('user') ?? i.user;
-  await deliver(i, 'Kinukuha ang rank', () => rankPayload(user, i.guildId));
-}, c => c.addUserOption(o => o.setName('user').setDescription('Kaninong rank')));
-
-add('leaderboard', 'Top 10 sa XP', async i => {
-  await deliver(i, 'Kinukuha ang rankings', () => {
-    const top = Object.entries(xpData[i.guildId] ?? {}).sort((a, b) => b[1].total - a[1].total).slice(0, 10);
-    if (!top.length) return notice('🏆 Leaderboard', 'Wala pang may XP. Mag-chat para magsimula!');
-    const medals = ['🥇', '🥈', '🥉'];
-    return embed('🏆 Leaderboard', top.map(([id, d], n) =>
-      `${medals[n] ?? `**${n + 1}.**`} <@${id}> • Level **${d.level}** • ${d.total} XP`).join('\n'));
-  });
-});
-
-/* ----- Trivia (buttons na nagiging 🟢/🔴) ----- */
-const TRIVIA = [
-  { q: 'Sino ang itinuturing na pambansang bayani ng Pilipinas?', a: ['José Rizal', 'Andrés Bonifacio', 'Emilio Aguinaldo', 'Apolinario Mabini'], c: 0 },
-  { q: 'Ilan ang opisyal na bilang ng isla ng Pilipinas?', a: ['7,641', '7,107', '6,500', '8,200'], c: 0 },
-  { q: 'Ano ang pinakamalaking planeta sa solar system?', a: ['Jupiter', 'Saturn', 'Earth', 'Neptune'], c: 0 },
-  { q: 'Ilang kulay mayroon ang bahaghari?', a: ['7', '5', '6', '8'], c: 0 },
-  { q: 'Ano ang pambansang hayop ng Pilipinas?', a: ['Kalabaw', 'Agila', 'Tamaraw', 'Aso'], c: 0 },
-  { q: 'Ano ang pinakamataas na bundok sa Pilipinas?', a: ['Bundok Apo', 'Bundok Pulag', 'Bundok Mayon', 'Bundok Makiling'], c: 0 },
-  { q: 'Anong programming language ang gamit ng discord.js?', a: ['JavaScript', 'Python', 'Java', 'C#'], c: 0 },
-  { q: 'Ano ang kabisera ng Japan?', a: ['Tokyo', 'Osaka', 'Kyoto', 'Seoul'], c: 0 },
-  { q: 'Ilang segundo ang nasa isang oras?', a: ['3,600', '360', '6,000', '1,800'], c: 0 },
-  { q: 'Ano ang pinakamalaking karagatan sa mundo?', a: ['Pacific', 'Atlantic', 'Indian', 'Arctic'], c: 0 },
-  { q: 'Sino ang unang pangulo ng Unang Republika ng Pilipinas?', a: ['Emilio Aguinaldo', 'Manuel Quezon', 'José P. Laurel', 'Sergio Osmeña'], c: 0 },
-  { q: 'Anong elemento ang may simbolong "Au"?', a: ['Ginto', 'Pilak', 'Bakal', 'Tanso'], c: 0 }
-];
-const LETTERS = ['A', 'B', 'C', 'D'];
-
-const triviaRow = (options, { chosen = -1, reveal = false, disabled = true } = {}) =>
-  new ActionRowBuilder().addComponents(options.map((o, n) => {
-    let style = ButtonStyle.Secondary;
-    if (reveal && o.ok) style = ButtonStyle.Success;
-    else if (reveal && n === chosen) style = ButtonStyle.Danger;
-    else if (!reveal && n === chosen) style = ButtonStyle.Primary;
-    const button = new ButtonBuilder()
-      .setCustomId(`local:trivia:${n}`)
-      .setLabel(`${LETTERS[n]}. ${o.text}`.slice(0, 80))
-      .setStyle(style)
-      .setDisabled(disabled);
-    if (reveal && o.ok) button.setEmoji('🟢');
-    else if (reveal && n === chosen) button.setEmoji('🔴');
-    return button;
-  }));
-
-add('trivia', 'Trivia na may buttons', async i => {
-  const q = pick(TRIVIA);
-  const options = shuffle(q.a.map((text, n) => ({ text, ok: n === q.c })));
-  const correct = options.find(o => o.ok).text;
-  await animate(i,
-    ['🧠 Pumipili ng tanong.', '🧠 Pumipili ng tanong..', '🧠 Pumipili ng tanong...']
-      .map((t, n) => embed(t, `\`${bar([30, 60, 90][n])}\``, COLORS[n])),
-    () => {
-      const deadline = Math.floor(Date.now() / 1000) + 20;
-      return {
-        embeds: [embed('🧠 Trivia Time!', `**${q.q}**\n\n⏳ Matatapos <t:${deadline}:R>`)],
-        components: [triviaRow(options, { disabled: false })]
-      };
-    }, SPEED);
-
-  const msg = await i.fetchReply();
-  const col = msg.createMessageComponentCollector({
-    componentType: ComponentType.Button,
-    time: 20_000,
-    max: 1,
-    filter: b => b.customId.startsWith('local:trivia:')
-  });
-  col.on('collect', async b => {
-    const chosen = Number(b.customId.split(':')[2]);
-    const ok = options[chosen].ok;
-    try {
-      await b.update({
-        embeds: [notice('🔎 Sinusuri...', `**${q.q}**\n\n\`${bar(60)}\``)],
-        components: [triviaRow(options, { chosen })]
-      });
-      await sleep(SPEED * 2);
-      await b.editReply({
-        embeds: [embed(ok ? '🟢 Tama!' : '🔴 Mali!',
-          `**${q.q}**\n\n${b.user} ang sumagot: **${options[chosen].text}**` +
-          (ok ? '' : `\nTamang sagot: **${correct}**`), ok ? GREEN : RED)],
-        components: [triviaRow(options, { chosen, reveal: true })]
-      });
-    } catch (err) {
-      console.error('Trivia error:', err.message);
-    }
-  });
-  col.on('end', async collected => {
-    if (collected.size) return;
-    await i.editReply({
-      embeds: [notice('⌛ Naubusan ng oras', `**${q.q}**\n\nTamang sagot: **${correct}**`)],
-      components: [triviaRow(options, { reveal: true })]
-    }).catch(() => {});
-  });
-});
-
-/* ----- Tic-tac-toe (buttons na nagiging ❌ / ⭕) ----- */
-const WINS = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
-
-function boardRows(board, disabled = false, win = []) {
-  return [0, 1, 2].map(r => new ActionRowBuilder().addComponents([0, 1, 2].map(c => {
-    const idx = r * 3 + c;
-    const v = board[idx];
-    let style = ButtonStyle.Secondary;
-    if (win.includes(idx)) style = ButtonStyle.Success;
-    else if (v === 'X') style = ButtonStyle.Danger;
-    else if (v === 'O') style = ButtonStyle.Primary;
-    return new ButtonBuilder()
-      .setCustomId(`local:ttt:${idx}`)
-      .setEmoji(v === 'X' ? '❌' : v === 'O' ? '⭕' : '▫️')
-      .setStyle(style)
-      .setDisabled(disabled || v !== null);
-  })));
-}
-
-add('tictactoe', 'Tic-tac-toe laban sa kaibigan', async i => {
-  const foe = i.options.getUser('kalaban', true);
-  if (foe.bot || foe.id === i.user.id) return warn(i, 'Pumili ng ibang tao (hindi bot at hindi ikaw).');
-
-  const state = { phase: 'invite', board: Array(9).fill(null), turn: 0, players: [i.user, foe], over: false };
-  const inviteRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('local:ttt_accept').setLabel('Tanggapin').setStyle(ButtonStyle.Success).setEmoji('⚔️'),
-    new ButtonBuilder().setCustomId('local:ttt_decline').setLabel('Tanggihan').setStyle(ButtonStyle.Danger).setEmoji('🏳️'));
-  const turnPayload = () => {
-    const cur = state.players[state.turn];
-    return {
-      content: '',
-      embeds: [embed('❌⭕ Tic-Tac-Toe',
-        `❌ ${state.players[0]}  vs  ⭕ ${state.players[1]}\n\nTurn ni ${cur} ${state.turn === 0 ? '❌' : '⭕'}`)],
-      components: boardRows(state.board)
-    };
-  };
-
-  // Manu-manong animation para ma-ping ang kalaban sa unang message
-  await i.reply({
-    content: `${foe}`,
-    embeds: [embed('⚔️ Naghahanda.', `\`${bar(30)}\``, YELLOW)],
-    allowedMentions: { users: [foe.id] }
-  });
-  await sleep(SPEED);
-  await i.editReply({ embeds: [embed('⚔️ Naghahanda..', `\`${bar(65)}\``, YELLOW)] });
-  await sleep(SPEED);
-  const deadline = Math.floor(Date.now() / 1000) + 60;
-  await i.editReply({
-    embeds: [notice('❌⭕ Tic-Tac-Toe',
-      `${i.user} hinamon si ${foe}!\n\nMatatapos ang hamon <t:${deadline}:R>`)],
-    components: [inviteRow]
-  });
-
-  const msg = await i.fetchReply();
-  const col = msg.createMessageComponentCollector({
-    componentType: ComponentType.Button,
-    time: 15 * 60_000,
-    idle: 60_000,
-    filter: b => b.customId.startsWith('local:ttt')
-  });
-
-  col.on('collect', async b => {
-    try {
-      if (state.phase === 'invite') {
-        if (b.customId === 'local:ttt_decline') {
-          if (![i.user.id, foe.id].includes(b.user.id)) return await b.reply(secret('Hindi ikaw ang kasali rito.'));
-          state.over = true;
-          col.stop('done');
-          return await b.update({ content: '', embeds: [embed('🏳️ Tinanggihan', `${b.user} ang tumanggi sa laro.`, RED)], components: [] });
-        }
-        if (b.customId === 'local:ttt_accept') {
-          if (b.user.id !== foe.id) return await b.reply(secret('Para lang ito sa hinamon.'));
-          state.phase = 'play';
-          await b.update({ content: '', embeds: [embed('⚔️ Nagsisimula...', `\`${bar(60)}\``, YELLOW)], components: [] });
-          await sleep(SPEED * 2);
-          return await b.editReply(turnPayload());
-        }
-        return await b.deferUpdate();
-      }
-
-      // Habang naglalaro
-      if (!b.customId.startsWith('local:ttt:')) return await b.deferUpdate();
-      if (b.user.id !== state.players[state.turn].id) return await b.reply(secret('Hindi mo pa turn.'));
-      const idx = Number(b.customId.split(':')[2]);
-      if (state.board[idx]) return await b.deferUpdate();
-      const mark = state.turn === 0 ? 'X' : 'O';
-      state.board[idx] = mark;
-      const line = WINS.find(l => l.every(k => state.board[k] === mark));
-      if (line) {
-        state.over = true;
-        col.stop('done');
-        return await b.update({
-          content: '',
-          embeds: [success('🏆 May panalo!', `${b.user} ang nanalo gamit ang ${mark === 'X' ? '❌' : '⭕'}! 🎉`)],
-          components: boardRows(state.board, true, line)
-        });
-      }
-      if (state.board.every(Boolean)) {
-        state.over = true;
-        col.stop('done');
-        return await b.update({
-          content: '',
-          embeds: [notice('🤝 Tabla!', 'Wala ni isang nanalo.')],
-          components: boardRows(state.board, true)
-        });
-      }
-      state.turn ^= 1;
-      await b.update(turnPayload());
-    } catch (err) {
-      console.error('Tic-tac-toe error:', err.message);
-    }
-  });
-
-  col.on('end', async (_, reason) => {
-    if (state.over || !['time', 'idle'].includes(reason)) return;
-    await i.editReply({
-      content: '',
-      embeds: [notice('⌛ Naubusan ng oras', state.phase === 'invite' ? 'Walang sumagot sa hamon.' : 'Natigil ang laro dahil walang kumikilos.')],
-      components: state.phase === 'play' ? boardRows(state.board, true) : []
-    }).catch(() => {});
-  });
-}, c => c.addUserOption(o => o.setName('kalaban').setDescription('Sino ang hahamunin').setRequired(true)));
-
-/* ----- Fun (animated) ----- */
-add('coinflip', 'Mag-toss ng barya', async i => {
-  await animate(i,
-    ['🪙 Pinapaikot.', '🌕 Pinapaikot..', '🪙 Pinapaikot...'].map(t => embed(t)),
-    embed('🪙 Resulta', `**${pick(['Heads (Tao)', 'Tails (Ibon)'])}!**`), SPEED);
-});
-
-add('dice', 'Magpagulong ng dice', async i => {
-  const frames = ['🎲 Gumugulong.', '🎲 Gumugulong..', '🎲 Gumugulong...'].map(t => embed(t));
-  await animate(i, frames, embed('🎲 Resulta', `Lumabas: **${randInt(1, 6)}**`), SPEED);
-});
-
-add('slots', 'Maglaro ng slot machine (katuwaan lang)', async i => {
-  const icons = ['🍒', '🍋', '🍇', '⭐', '💎'];
-  const result = [pick(icons), pick(icons), pick(icons)];
-  const spin = () => pick(icons);
-  const frames = [
-    [spin(), spin(), spin()],
-    [spin(), spin(), spin()],
-    [result[0], spin(), spin()],
-    [result[0], result[1], spin()]
-  ].map(r => embed('🎰 Umiikot...', `# ${r.join(' | ')}`));
-  const matches = new Set(result).size;
-  const verdict = matches === 1 ? '🎉 JACKPOT!' : matches === 2 ? '✨ May pares!' : '😅 Talo, try ulit!';
-  await animate(i, frames, embed(verdict, `# ${result.join(' | ')}`), SPEED);
-});
-
-add('8ball', 'Magtanong sa magic 8ball', async i => {
-  const question = i.options.getString('tanong', true);
-  const answer = pick(['Oo naman!', 'Hindi.', 'Siguro.', 'Malabo yan.', 'Sigurado ako, oo!', 'Tanong ka ulit mamaya.']);
-  await animate(i,
-    [embed('🎱 Nag-iisip.'), embed('🎱 Nag-iisip..'), embed('🎱 Nag-iisip...')],
-    embed('🎱 Magic 8Ball', `**Tanong:** ${question}\n**Sagot:** ${answer}`), SPEED);
-}, c => c.addStringOption(o => o.setName('tanong').setDescription('Tanong mo').setRequired(true).setMaxLength(300)));
-
-add('rps', 'Bato bato pick laban sa bot', async i => {
-  const names = { bato: '🪨 Bato', papel: '📄 Papel', gunting: '✂️ Gunting' };
-  const beats = { bato: 'gunting', papel: 'bato', gunting: 'papel' };
-  const you = i.options.getString('pili', true);
-  const bot = pick(Object.keys(names));
-  const result = you === bot ? '🤝 Tabla!' : beats[you] === bot ? '🎉 Panalo ka!' : '🤖 Panalo ako!';
-  await animate(i,
-    [embed('🪨 Bato...'), embed('📄 Bato... Bato...'), embed('✂️ Bato... Bato... PICK!')],
-    embed(result, `Ikaw: ${names[you]}\nBot: ${names[bot]}`), SPEED);
-}, c => c.addStringOption(o => o.setName('pili').setDescription('Pili mo').setRequired(true)
-  .addChoices({ name: 'Bato', value: 'bato' }, { name: 'Papel', value: 'papel' }, { name: 'Gunting', value: 'gunting' })));
-
-add('love', 'Love meter ng dalawang user (katuwaan lang)', async i => {
-  const a = i.options.getUser('user1', true);
-  const b = i.options.getUser('user2') ?? i.user;
-  const score = randInt(0, 100);
-  const frames = [10, 40, 70].map(p => embed('💘 Kinakalkula...', `\`${bar(p)}\``));
-  await animate(i, frames, embed('💘 Love Meter', `${a} ❤️ ${b}\n\`${bar(score)}\` **${score}%**`), SPEED);
 }, c => c
-  .addUserOption(o => o.setName('user1').setDescription('Unang user').setRequired(true))
-  .addUserOption(o => o.setName('user2').setDescription('Pangalawang user (default: ikaw)')));
-
-add('choose', 'Pipili ang bot para sa iyo', async i => {
-  const options = i.options.getString('choices', true).split(',').map(s => s.trim()).filter(Boolean);
-  if (options.length < 2) return warn(i, 'Maglagay ng 2 o higit pa, paghiwalayin ng kuwit.');
-  await animate(i,
-    [embed('🤔 Namimili.'), embed('🤔 Namimili..'), embed('🤔 Namimili...')],
-    embed('✅ Ang pinili ko', pick(options)), SPEED);
-}, c => c.addStringOption(o => o.setName('choices').setDescription('Hal. adobo, sinigang').setRequired(true).setMaxLength(1000)));
-
-// Countdown na may reactions: 5️⃣ 4️⃣ 3️⃣ 2️⃣ 1️⃣ 🚀
-add('countdown', 'Animated na countdown na may reactions', async i => {
-  const n = i.options.getInteger('segundo') ?? 5;
-  await i.reply({ embeds: [embed('⏳ Countdown', `# ${n}`)] });
-  const msg = await i.fetchReply();
-  const canReact = i.appPermissions.has([PermissionFlagsBits.AddReactions, PermissionFlagsBits.ReadMessageHistory]);
-  const react = async e => { if (canReact) await msg.react(e).catch(() => {}); };
-  await react(NUM[n]);
-  for (let x = n - 1; x >= 1; x--) {
-    await sleep(1000);
-    await i.editReply({ embeds: [embed('⏳ Countdown', `# ${x}`, COLORS[x % COLORS.length])] });
-    await react(NUM[x]);
-  }
-  await sleep(1000);
-  await i.editReply({ embeds: [success('🚀 GO!', '# 🔥🔥🔥')] });
-  await react('🚀');
-}, c => c.addIntegerOption(o => o.setName('segundo').setDescription('3 hanggang 10').setMinValue(3).setMaxValue(10)));
-
-add('loading', 'Animated na loading bar', async i => {
-  const frames = [0, 30, 70].map(p => embed('⚙️ Loading...', `\`${bar(p)}\` ${p}%`));
-  await animate(i, frames, embed('✅ Tapos na!', `\`${bar(100)}\` 100%`), SPEED);
-});
+  .addIntegerOption(o => o.setName('rating').setDescription('1 hanggang 5 stars').setRequired(true).setMinValue(1).setMaxValue(5))
+  .addStringOption(o => o.setName('comment').setDescription('Review mo').setRequired(true).setMaxLength(500)));
 
 /* ----- Moderation ----- */
 add('clear', 'Magbura ng messages', async i => {
@@ -843,22 +420,6 @@ addModeration('ban', 'I-ban ang user', PermissionFlagsBits.BanMembers, 'bannable
   { icon: '🔨', color: RED, frames: ['🎯 Tina-target.', '⚡ Inaangat ang ban hammer..', '🔨 Bina-ban...'] },
   async (i, member, reason) => { await member.ban({ reason }); return 'Na-ban'; });
 
-/* ----- Dagdag na commands ----- */
-add('joke', 'Random na joke', async i => {
-  await deliver(i, 'Nag-iisip ng joke', embed('😂 Joke', pick([
-    'Bakit malungkot ang kalendaryo? Bilang na kasi ang mga araw niya.',
-    'Anong isda ang mahilig matulog? E di tulog-ingan!',
-    'Bakit nag-aral ang programmer sa dagat? Gusto niyang matuto ng C.',
-    'Anong sabi ng zero sa eight? Uy, ganda ng belt mo!'
-  ])));
-});
-
-add('membercount', 'Bilang ng members', async i => {
-  await deliver(i, 'Binibilang', async () => {
-    const g = await client.guilds.fetch({ guild: i.guildId, force: true });
-    return embed('👥 Members', `**${g.approximateMemberCount ?? g.memberCount}** members`);
-  });
-});
 
 add('announce', 'Magpadala ng announcement dito', async i => {
   const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
@@ -950,22 +511,34 @@ add('setup-verify', 'Maglagay ng verify button sa channel na ito', async i => {
 }, c => addImageOptions(c.addRoleOption(o => o.setName('role').setDescription('Role na ibibigay').setRequired(true))),
 PermissionFlagsBits.Administrator);
 
-/* ----- Ticket system: select menu (Apply Staff / Partnership / Support) ----- */
+
+/* ----- Ticket system: buttons (Order / Support / Partnership) ----- */
 const TICKET_TYPES = {
-  apply: {
-    label: 'Apply Staff', emoji: '📝', color: 0x3b82f6, short: 'apply',
-    description: 'Mag-apply na maging parte ng staff team',
+  order: {
+    label: 'Order', emoji: SHOP.emojis.money, color: SHOP.color, short: 'order',
+    description: 'Bumili ng produkto o serbisyo',
     intro: [
-      '**Sagutin ang mga ito para ma-review ang application mo:**',
-      '1️⃣ Pangalan at edad',
-      '2️⃣ Bakit mo gustong maging staff?',
-      '3️⃣ May experience ka na ba sa pag-moderate?',
-      '4️⃣ Ilang oras kang available kada araw?'
+      '**Ibigay ang detalye ng order mo:**',
+      '1️⃣ Ano ang gusto mong bilhin? (tingnan ang `/products`)',
+      '2️⃣ May gusto ka bang disenyo o dagdag na detalye?',
+      '3️⃣ Anong paraan ng bayad ang gusto mo?',
+      '',
+      '⚠️ Magbayad lang kapag nakumpirma na ng staff ang order, dito mismo sa ticket.'
+    ]
+  },
+  support: {
+    label: 'Support', emoji: SHOP.emojis.arrow, color: GREEN, short: 'support',
+    description: 'Tanong o problema sa order',
+    intro: [
+      '**Ilarawan ang tanong o problema mo:**',
+      '1️⃣ Ano ang nangyari?',
+      '2️⃣ Anong order ito, kung mayroon?',
+      '3️⃣ Magpadala ng screenshot kung mayroon.'
     ]
   },
   partner: {
-    label: 'Partnership', emoji: '🤝', color: 0xec4899, short: 'partner',
-    description: 'Makipag-partner sa aming server',
+    label: 'Partnership', emoji: SHOP.emojis.arrow, color: 0xec4899, short: 'partner',
+    description: 'Makipag-partner sa shop',
     intro: [
       '**Ibigay ang detalye ng partnership:**',
       '1️⃣ Pangalan ng server o community',
@@ -973,26 +546,8 @@ const TICKET_TYPES = {
       '3️⃣ Permanent na invite link',
       '4️⃣ Ano ang ino-offer ninyo at ano ang hinihiling ninyo?'
     ]
-  },
-  support: {
-    label: 'Support', emoji: '🛠️', color: GREEN, short: 'support',
-    description: 'Kailangan ng tulong o may problema',
-    intro: [
-      '**Ilarawan ang problema mo:**',
-      '1️⃣ Ano ang nangyari?',
-      '2️⃣ Kailan ito nagsimula?',
-      '3️⃣ Magpadala ng screenshot kung mayroon.'
-    ]
   }
 };
-
-const ticketSelectRow = (staffId, categoryId) => new ActionRowBuilder().addComponents(
-  new StringSelectMenuBuilder()
-    .setCustomId(`ticket_select:${staffId}:${categoryId}`)
-    .setPlaceholder('🎫 Pumili ng uri ng ticket...')
-    .addOptions(Object.entries(TICKET_TYPES).map(([value, t]) => ({
-      label: t.label, value, description: t.description, emoji: { name: t.emoji }
-    }))));
 
 // Larawan (PNG, JPG, GIF, WEBP): dina-download at ina-upload ulit para hindi mag-expire ang link ng Discord CDN
 const imageCache = new Map();
@@ -1041,7 +596,8 @@ function addImageOptions(c) {
 
 // Kunin ang larawan ng panel para magamit din sa loob ng ticket channel
 async function ticketImage(i) {
-  const url = i.message?.embeds?.[0]?.image?.url;
+  const url = i.message?.components?.[0]?.components
+    ?.find(c => c.type === ComponentType.MediaGallery)?.items?.[0]?.media?.url;
   if (!url) return {};
   let cdn = false;
   let ext = 'png';
@@ -1060,38 +616,38 @@ async function ticketImage(i) {
   return { url };
 }
 
-// Animated na panel: bawat uri ng ticket lumalabas isa-isa, tapos ang GIF at select menu
+
+// Ticket panel (Components V2): may mga linya, larawan, at buttons sa loob ng isang box
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
-  const message = await channel.send({
-    embeds: [embed(`${SPINNER[0]} Inihahanda ang ticket panel.`, `\`${bar(10)}\``, YELLOW)]
-  });
-  const frames = [
-    [`${SPINNER[3]} 📝 Nilalagay ang Apply Staff`, 35, TICKET_TYPES.apply.color],
-    [`${SPINNER[5]} 🤝 Nilalagay ang Partnership`, 65, TICKET_TYPES.partner.color],
-    [`${SPINNER[8]} 🛠️ Nilalagay ang Support`, 90, TICKET_TYPES.support.color]
-  ];
-  for (const [title, percent, color] of frames) {
-    await sleep(SPEED);
-    await message.edit({ embeds: [embed(title, `\`${bar(percent)}\` ${percent}%`, color)] });
+  const text = content => new TextDisplayBuilder().setContent(content);
+  const box = new ContainerBuilder()
+    .setAccentColor(SHOP.color)
+    .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(text('Pumili ng uri ng ticket na gusto mong buksan.'))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
+      .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
+  const url = image.file ? `attachment://${image.file.name}` : image.url;
+  if (url) {
+    box.addSeparatorComponents(new SeparatorBuilder())
+      .addMediaGalleryComponents(new MediaGalleryBuilder().addItems({ media: { url } }));
   }
-  await sleep(SPEED);
-  const panel = embed('🎫 Ticket Center', [
-    'Kailangan mo ba ng tulong, gusto mong sumali sa team o makipag-partner?',
-    'Pumili sa menu sa ibaba para magbukas ng ticket.',
-    '',
-    `${TICKET_TYPES.apply.emoji} **Apply Staff** - ${TICKET_TYPES.apply.description}`,
-    `${TICKET_TYPES.partner.emoji} **Partnership** - ${TICKET_TYPES.partner.description}`,
-    `${TICKET_TYPES.support.emoji} **Support** - ${TICKET_TYPES.support.description}`
-  ].join('\n'));
-  applyImage(panel, image);
-  await message.edit({
-    embeds: [panel],
-    components: [ticketSelectRow(staffId, categoryId)],
-    files: image.file ? [image.file] : []
+  box.addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      Object.entries(TICKET_TYPES).map(([key, t]) => new ButtonBuilder()
+        .setCustomId(`ticket_open:${key}:${staffId}:${categoryId}`)
+        .setLabel(t.label)
+        .setEmoji(t.emoji)
+        .setStyle(ButtonStyle.Secondary))));
+  await channel.send({
+    components: [box],
+    files: image.file ? [image.file] : [],
+    flags: MessageFlags.IsComponentsV2
   });
 }
 
-add('setup-ticket', 'Maglagay ng ticket panel (Apply Staff, Partnership, Support)', async i => {
+add('setup-ticket', 'Maglagay ng ticket panel (Order, Support, Partnership)', async i => {
   const staff = i.options.getRole('staff', true);
   const category = i.options.getChannel('category');
   const needed = [...panelPermissions, PermissionFlagsBits.ManageChannels];
@@ -1199,20 +755,14 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   return success(`${type.emoji} Nagawa ang ${type.label} ticket!`, `Pumunta sa <#${channel.id}>`);
 }
 
-async function handleTicketSelect(i, staffId, categoryId) {
-  const typeKey = i.values[0];
+async function handleTicketOpen(i, typeKey, staffId, categoryId) {
   const type = TICKET_TYPES[typeKey];
-  // Ibalik ang menu sa walang napili para makapili ulit ang kahit sino
-  i.message.edit({ components: [ticketSelectRow(staffId, categoryId)] }).catch(() => {});
   if (!type) return warn(i, 'Hindi kilalang uri ng ticket.');
   if (openingTicket.has(i.user.id)) return warn(i, 'Ginagawa pa ang ticket mo.');
   openingTicket.add(i.user.id);
   try {
-    const frames = [
-      embed(`${SPINNER[0]} ${type.emoji} Sinusuri ang ${type.label}.`, `\`${bar(30)}\``, type.color),
-      embed(`${SPINNER[5]} ${type.emoji} Inihahanda ang channel..`, `\`${bar(65)}\``, type.color)
-    ];
-    await animate(i, frames, () => createTicket(i, staffId, categoryId, typeKey), SPEED, true);
+    await animate(i, loadingFrames(`Binubuksan ang ${type.label}`),
+      () => createTicket(i, staffId, categoryId, typeKey), SPEED, true);
   } finally {
     openingTicket.delete(i.user.id);
   }
@@ -1247,14 +797,9 @@ async function handleTicketConfirm(i) {
   }
 }
 
-function handleSelect(i) {
-  const [action, a, b] = i.customId.split(':');
-  if (action === 'ticket_select') return handleTicketSelect(i, a, b);
-  return warn(i, 'Luma na ang menu na ito. Ipa-setup ulit sa admin.');
-}
-
 function handleButton(i) {
-  const [action, a] = i.customId.split(':');
+  const [action, a, b, c] = i.customId.split(':');
+  if (action === 'ticket_open') return handleTicketOpen(i, a, b, c);
   if (action === 'verify') return handleVerify(i, a);
   if (action === 'ticket_close') return handleTicketClose(i);
   if (action === 'ticket_confirm') return handleTicketConfirm(i);
@@ -1264,10 +809,9 @@ function handleButton(i) {
 /* ========== Animated status ========== */
 function startStatus() {
   const statuses = [
-    () => ({ name: '/help para sa commands', type: ActivityType.Listening }),
-    () => ({ name: `${client.guilds.cache.size} server(s)`, type: ActivityType.Watching }),
-    () => ({ name: 'trivia, tictactoe at slots 🎰', type: ActivityType.Playing }),
-    () => ({ name: 'custom', type: ActivityType.Custom, state: '✨ Online na ✨' })
+    () => ({ name: `${SHOP.name} 🛒`, type: ActivityType.Watching }),
+    () => ({ name: '/products para sa presyo', type: ActivityType.Listening }),
+    () => ({ name: 'custom', type: ActivityType.Custom, state: '✨ Open for orders ✨' })
   ];
   let index = 0;
   const update = () => {
@@ -1289,20 +833,13 @@ client.once(Events.ClientReady, async c => {
     console.error('Hindi na-register ang commands:', err);
   }
   // Linisin ang lumang cooldown entries
-  setInterval(() => {
-    const now = Date.now();
-    for (const [key, time] of xpCooldown) if (now - time > XP_COOLDOWN) xpCooldown.delete(key);
-  }, 10 * 60_000);
 });
 
 client.on(Events.InteractionCreate, async i => {
-  // Ang buttons na may "local:" ay hawak ng sarili nilang collector (trivia, tictactoe, dashboard)
-  if (i.isButton() && i.customId.startsWith('local:')) return;
-  if (!i.inCachedGuild() || !(i.isChatInputCommand() || i.isButton() || i.isStringSelectMenu())) return;
-  const label = i.isChatInputCommand() ? `/${i.commandName}` : `${i.isButton() ? 'button' : 'menu'} ${i.customId}`;
+  if (!i.inCachedGuild() || !(i.isChatInputCommand() || i.isButton())) return;
+  const label = i.isChatInputCommand() ? `/${i.commandName}` : `button ${i.customId}`;
   try {
     if (i.isButton()) return await handleButton(i);
-    if (i.isStringSelectMenu()) return await handleSelect(i);
     const command = commands.get(i.commandName);
     if (!command) return;
     // Dobleng check ng permission ng gumagamit
@@ -1328,17 +865,6 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-// XP kada message (may 60s cooldown bawat user)
-client.on(Events.MessageCreate, async m => {
-  if (!m.inGuild() || m.author.bot) return;
-  const key = `${m.guildId}:${m.author.id}`;
-  const now = Date.now();
-  if (now - (xpCooldown.get(key) ?? 0) < XP_COOLDOWN) return;
-  xpCooldown.set(key, now);
-  const { leveled, user } = addXp(m.guildId, m.author.id, randInt(15, 25));
-  if (leveled) await announceLevelUp(m, user).catch(err => console.error('Level up error:', err.message));
-});
-
 // Welcome: animated, may card na larawan, at reactions
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
@@ -1359,9 +885,9 @@ client.on(Events.GuildMemberAdd, async member => {
         card = new AttachmentBuilder(await drawCard({
           avatarUrl: avatarOf(member.user),
           title: member.displayName,
-          subtitle: 'Welcome sa server! 🎉',
+          subtitle: `Welcome sa ${SHOP.name}! 🛒`,
           footer: `Member #${member.guild.memberCount} • ${member.guild.name}`,
-          accent: '#22c55e'
+          accent: '#f5c451'
         }), { name: 'welcome.png' });
       } catch (err) {
         console.error('Welcome card error:', err.message);
