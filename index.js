@@ -420,11 +420,13 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
       const credit = data.credits[key]?.[0]; // puwedeng wala
       const item = credit ?? (isCustomer ? 'Customer (walang naka-record na item)' : 'Walang naka-record na order');
       const number = (data.vouches[i.guildId] ?? 0) + 1;
-    await channel.send({
-  embeds: [embed(`Vouch #${number}`,
-    `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
-    .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
-});
+          await channel.send({
+        embeds: [embed(`Vouch #${number}`,
+          `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
+          .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
+        files: [photo],
+        allowedMentions: { parse: [] }
+      });
       if (credit !== undefined) data.credits[key].shift();
       data.vouches[i.guildId] = number;
       saveData();
@@ -452,12 +454,17 @@ PermissionFlagsBits.ManageMessages);
 
 // Safety check: bawal sa sarili, sa bot, at sa mas mataas o kapantay na role
 // getMember: kasama na sa command ang member, kaya walang hintay bago makasagot
-function getTarget(i) {
+async function getTarget(i) {
   const user = i.options.getUser('user', true);
-  const member = i.options.getMember('user');
+  let member = null;
   let problem = null;
-  if (!member) problem = 'Wala sa server ang user.';
-  else if (user.id === i.user.id || user.id === client.user.id) problem = 'Hindi puwede sa sarili mo o sa bot.';
+  try {
+    member = await i.guild.members.fetch(user.id);
+  } catch {
+    problem = 'Wala sa server ang user.';
+    return { user, member, problem };
+  }
+  if (user.id === i.user.id || user.id === client.user.id) problem = 'Hindi puwede sa sarili mo o sa bot.';
   else if (i.guild.ownerId !== i.user.id && member.roles.highest.comparePositionTo(i.member.roles.highest) >= 0) {
     problem = 'Mas mataas o kapantay mo ang role niya.';
   }
@@ -465,10 +472,16 @@ function getTarget(i) {
 }
 
 function addModeration(name, description, permission, check, style, action, extra) {
-  add(name, description, async i => {
-    const { user, member, problem } = getTarget(i);
+    add(name, description, async i => {
+    const { user, member, problem } = await getTarget(i);
     if (problem) return warn(i, problem);
-    if (!i.guild.members.me.permissions.has(permission) || !member[check]) {
+       const botMember = i.guild.members.me;
+    const hasPermission = botMember.permissions.has(permission);
+    const canAct = check === 'moderatable' ? member.moderatable
+      : check === 'kickable' ? member.kickable
+      : check === 'bannable' ? member.bannable
+      : false;
+    if (!hasPermission || !canAct) {
       return warn(i, 'Kulang ang permission ng bot, o mas mataas ang role ng user.');
     }
     const reason = i.options.getString('dahilan') ?? 'Walang dahilan';
