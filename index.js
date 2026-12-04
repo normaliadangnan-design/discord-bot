@@ -373,14 +373,14 @@ add('done', 'Markahang tapos ang order sa ticket na ito (staff)', async i => {
         if (!safeRole(i.guild, role)) throw new Error('Hindi ligtas o hindi maibigay ang role');
         const member = await i.guild.members.fetch(ticket.ownerId);
         await member.roles.add(role, 'Tapos na ang order');
-        roleNote = `\n🏷️ Naibigay ang <@&${role.id}> role.`;
+        roleNote = `\n${E.verify} Naibigay ang <@&${role.id}> role.`;
       } catch (err) {
         console.error('Customer role error:', err.message);
         roleNote = `\n${E.warning} Hindi naibigay ang customer role.`;
       }
     }
     return success(`${E.verify} Tapos na ang order!`,
-      `**Customer:** <@${ticket.ownerId}>\n**Item:** ${item}${roleNote}\n\n⭐ Salamat! Puwede ka nang mag-\`/vouch\`.`);
+      `**Customer:** <@${ticket.ownerId}>\n**Item:** ${item}${roleNote}\n\n${E.heart} Salamat! Puwede ka nang mag-\`/vouch\`.`);
   });
 }, c => c.addStringOption(o => o.setName('item').setDescription('Ano ang nabili').setRequired(true).setMaxLength(200)),
 PermissionFlagsBits.ManageMessages);
@@ -469,7 +469,7 @@ function addModeration(name, description, permission, check, style, action, extr
   add(name, description, async i => {
     const { user, member, problem } = getTarget(i);
     if (problem) return warn(i, problem);
-    if (!i.appPermissions.has(permission) || !member[check]) {
+    if (!i.guild.members.me.permissions.has(permission) || !member[check]) {
       return warn(i, 'Kulang ang permission ng bot, o mas mataas ang role ng user.');
     }
     const reason = i.options.getString('dahilan') ?? 'Walang dahilan';
@@ -600,7 +600,7 @@ add('slowmode', 'Itakda ang slowmode ng channel', async i => {
   const seconds = i.options.getInteger('segundo', true);
   await deliver(i, 'Inaayos', async () => {
     await i.channel.setRateLimitPerUser(seconds);
-    return success('🐢 Slowmode', seconds ? `Naka-set sa **${seconds}s**` : 'Naka-off na');
+    return success(`${E.verify} Slowmode`, seconds ? `Naka-set sa **${seconds}s**` : 'Naka-off na');
   });
 }, c => c.addIntegerOption(o => o.setName('segundo').setDescription('0 para i-off').setRequired(true).setMinValue(0).setMaxValue(21600)),
 PermissionFlagsBits.ManageChannels);
@@ -638,9 +638,9 @@ const safeRole = (guild, role) => Boolean(role) && role.id !== guild.id && !role
 
 // Animated na panel na may button at (optional) na larawan
 async function sendPanel(channel, title, text, row, image = {}) {
-  const message = await channel.send({ embeds: [embed('⏳ Inihahanda.', `\`${bar(30)}\``)] });
+  const message = await channel.send({ embeds: [embed(`${E.warning} Inihahanda.`, `\`${bar(30)}\``)] });
   await sleep(SPEED);
-  await message.edit({ embeds: [embed('✨ Inihahanda..', `\`${bar(80)}\``)] });
+  await message.edit({ embeds: [embed(`${E.verify} Inihahanda..`, `\`${bar(80)}\``)] });
   await sleep(SPEED);
   await message.edit({
     embeds: [applyImage(embed(title, text), image)],
@@ -683,9 +683,9 @@ const TICKET_TYPES = {
     description: 'Bumili ng produkto o serbisyo',
     intro: [
       '**Ibigay ang detalye ng order mo:**',
-      '1️⃣ Ano ang gusto mong bilhin? (tingnan ang `/products`)',
-      '2️⃣ May gusto ka bang disenyo o dagdag na detalye?',
-      '3️⃣ Anong paraan ng bayad ang gusto mo?',
+      '{arrow} Ano ang gusto mong bilhin? (tingnan ang `/products`)',
+      '{arrow} May gusto ka bang disenyo o dagdag na detalye?',
+      '{arrow} Anong paraan ng bayad ang gusto mo?',
       '',
       '{warning} Magbayad lang kapag nakumpirma na ng staff ang order, dito mismo sa ticket.'
     ]
@@ -695,9 +695,9 @@ const TICKET_TYPES = {
     description: 'Tanong o problema sa order',
     intro: [
       '**Ilarawan ang tanong o problema mo:**',
-      '1️⃣ Ano ang nangyari?',
-      '2️⃣ Anong order ito, kung mayroon?',
-      '3️⃣ Magpadala ng screenshot kung mayroon.'
+      '{arrow} Ano ang nangyari?',
+      '{arrow} Anong order ito, kung mayroon?',
+      '{arrow} Magpadala ng screenshot kung mayroon.'
     ]
   },
   partner: {
@@ -705,10 +705,10 @@ const TICKET_TYPES = {
     description: 'Makipag-partner sa shop',
     intro: [
       '**Ibigay ang detalye ng partnership:**',
-      '1️⃣ Pangalan ng server o community',
-      '2️⃣ Bilang ng members',
-      '3️⃣ Permanent na invite link',
-      '4️⃣ Ano ang ino-offer ninyo at ano ang hinihiling ninyo?'
+      '{arrow} Pangalan ng server o community',
+      '{arrow} Bilang ng members',
+      '{arrow} Permanent na invite link',
+      '{arrow} Ano ang ino-offer ninyo at ano ang hinihiling ninyo?'
     ]
   }
 };
@@ -906,7 +906,7 @@ async function createTicket(i, staffId, categoryId, typeKey) {
       '',
       ...type.intro.map(fill),
       '',
-      `⏳ Hintayin ang <@&${staffId}>, sasagot sila sa lalong madaling panahon.`,
+      `${E.warning} Hintayin ang <@&${staffId}>, sasagot sila sa lalong madaling panahon.`,
       `${E.lock} Pindutin ang **Close Ticket** kapag tapos na.`
     ].join('\n'), type.color).setTimestamp();
     applyImage(welcome, image);
@@ -1046,9 +1046,9 @@ client.on(Events.GuildMemberAdd, async member => {
     const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
     const created = Math.floor(member.user.createdTimestamp / 1000);
     const ageDays = Math.floor((Date.now() - member.user.createdTimestamp) / 86_400_000);
-    const accountType = member.user.bot ? '🤖 Bot'
+    const accountType = member.user.bot ? `${E.weed} Bot`
       : ageDays < 7 ? `${E.warning} New Account (wala pang 7 araw)`
-      : '👤 User account';
+      : `${E.world} User account`;
 
     const text = [
       `${SHOP.emojis.verify} **Welcome sa ${member.guild.name}!**`,
@@ -1057,7 +1057,7 @@ client.on(Events.GuildMemberAdd, async member => {
       `${SHOP.emojis.money} Tingnan ang aming mga serbisyo sa \`/products\``,
       `${SHOP.emojis.world} Mag-open ng ticket para mag-order!`,
       '',
-      '**✍🏻 Detalye ng Account**',
+      `${E.verify} **Detalye ng Account**`,
       `**Username:** ${member.user.username}`,
       `**ID:** \`${member.id}\``,
       `**Account Created:** <t:${created}:F> (<t:${created}:R>)`,
