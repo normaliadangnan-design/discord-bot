@@ -4,6 +4,7 @@ module.exports = {
   color: 0xf5c451,
 
   // Palitan ng custom emoji mo, hal. '<a:arrow:1234567890123456789>' (GIF: '<a:arrow:ID>')
+  // Paalala: sa index.js, pinapalitan ang mga ito ng Application Emojis ng bot
   emojis: {
     title: '<a:weed:1576790166385852597>',       // 🌿 — para sa shop name/title
     arrow: '<a:arrow:1576790662190202950>',       // ➤  — para sa product list
@@ -14,11 +15,14 @@ module.exports = {
     gcash: '<:gcash:1576823961868705936>'         // 💙 — para sa GCash payment
   },
 
-  // Mga binebenta. Palitan ang price ng totoong presyo mo
+  // Mga binebenta. Kapag nagbago ang presyo, baguhin din ang SERVICES sa index.js
   products: [
-    { name: 'Profile Website',     price: 'Itanong sa ticket', description: '🌐 Sariling profile page' },
-    { name: 'Discord Server Setup', price: 'Itanong sa ticket', description: '🛠️ Channels, roles at permissions' },
-    { name: 'Ticket Bot Setup',    price: 'Itanong sa ticket', description: '🎫 Ticket system para sa server mo' }
+    { name: 'Profile Website',              price: '₱350',        description: '🌐 Sariling profile page' },
+    { name: 'Discord Server Setup',         price: '₱150',        description: '🛠️ Channels, roles at permissions' },
+    { name: 'Ticket Bot Setup',             price: '₱200',        description: '🎫 Ticket system para sa server mo' },
+    { name: 'Business / Portfolio Website', price: '₱300 pataas', description: '💼 Isang pahinang website para sa negosyo o mga gawa mo' },
+    { name: 'Logo / Banner',                price: '₱50 pataas',  description: '🎨 Simpleng design para sa shop o server mo' },
+    { name: 'Custom Bot',                   price: '₱300 pataas', description: '🤖 Giveaway, leveling, verification, logs at iba pa' }
   ],
 
   // Mga paraan ng bayad. Ilagay ang sarili mong detalye.
