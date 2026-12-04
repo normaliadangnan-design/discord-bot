@@ -312,9 +312,9 @@ const SERVICES = [
   ['PROFILE WEBSITE', '₱350'],
   ['SERVER SETUP: BASIC', '₱150'],
   ['TICKET BOT SETUP', '₱200'],
-  ['BUSINESS / PORTFOLIO WEBSITE', '₱300 pataas'],
-  ['LOGO / BANNER', '₱50 pataas'],
-  ['CUSTOM BOT', '₱300 pataas']
+  ['BUSINESS / PORTFOLIO WEBSITE', '₱300'],
+  ['LOGO / BANNER', '₱50'],
+  ['CUSTOM BOT', '₱300']
 ];
 
 // Iisang listahan para sa /price at /payment. Kinukuha ang emoji sa oras ng pag-command para animated pa rin
@@ -347,7 +347,6 @@ add('payment', 'Ipakita ang paraan ng bayad (sa loob ng ticket)', async i => {
       methods,
       '',
       `${SHOP.emojis.verify} Mag-send ng screenshot ng resibo rito pagkabayad. Hintayin ang kumpirmasyon ng staff.`,
-      `${SHOP.emojis.warning} Kumpirmahin muna sa staff ang final na presyo ng may "pataas" bago magbayad.`
     ].join('\n'));
   });
 });
