@@ -5,7 +5,8 @@ const {
   Client, GatewayIntentBits, Events, SlashCommandBuilder, EmbedBuilder,
   PermissionFlagsBits, MessageFlags, ActivityType, InteractionContextType,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ComponentType, AttachmentBuilder,
-  ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MediaGalleryBuilder
+  ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MediaGalleryBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
 
 // Optional ang canvas. Kapag wala, text embed ang gagamitin imbes na larawan
@@ -397,6 +398,10 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
   if (!data.credits[key]?.length && !isCustomer && !isVerified) {
     return warn(i, 'Kailangan mo ng verify o customer role para makapag-vouch.');
   }
+  const proof = i.options.getAttachment('proof', true);
+  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[proof.contentType?.split(';')[0]];
+  if (!ext) return warn(i, 'Larawan lang ang puwedeng proof (PNG, JPG, GIF o WEBP).');
+  if (proof.size > 8 * 1024 * 1024) return warn(i, 'Masyadong malaki ang larawan (max 8MB).');
   if (vouching.has(key)) return warn(i, 'Ipinapadala pa ang vouch mo.');
   vouching.add(key);
 
@@ -405,13 +410,21 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
     const comment = i.options.getString('comment', true);
     await deliver(i, 'Ipinapadala ang vouch', async () => {
       const channel = await i.guild.channels.fetch(VOUCH_CHANNEL_ID);
+      const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles];
+      if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) {
+        return fail('Kailangan ng bot ang View Channel, Send Messages, Embed Links at Attach Files sa vouch channel.');
+      }
+      // Ina-upload ulit ang larawan para hindi mawala kapag nag-expire ang link
+      const photo = new AttachmentBuilder(await downloadImage(proof.url), { name: `proof.${ext}` });
       const credit = data.credits[key]?.[0]; // puwedeng wala
       const item = credit ?? (isCustomer ? 'Customer (walang naka-record na item)' : 'Walang naka-record na order');
       const number = (data.vouches[i.guildId] ?? 0) + 1;
       await channel.send({
         embeds: [embed(`Vouch #${number}`,
           `${'⭐'.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
-          .setThumbnail(avatarOf(i.user)).setTimestamp()],
+          .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
+        files: [photo],
         allowedMentions: { parse: [] }
       });
       if (credit !== undefined) data.credits[key].shift();
@@ -424,7 +437,8 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
   }
 }, c => c
   .addIntegerOption(o => o.setName('rating').setDescription('1 hanggang 5 stars').setRequired(true).setMinValue(1).setMaxValue(5))
-  .addStringOption(o => o.setName('comment').setDescription('Review mo').setRequired(true).setMaxLength(500)));
+  .addStringOption(o => o.setName('comment').setDescription('Review mo').setRequired(true).setMaxLength(500))
+  .addAttachmentOption(o => o.setName('proof').setDescription('I-upload ang larawan bilang proof').setRequired(true)));
 
 /* ----- Moderation ----- */
 add('clear', 'Magbura ng messages', async i => {
@@ -497,19 +511,79 @@ addModeration('ban', 'I-ban ang user', PermissionFlagsBits.BanMembers, 'bannable
   { icon: '🔨', color: RED, frames: ['🎯 Tina-target.', '⚡ Inaangat ang ban hammer..', '🔨 Bina-ban...'] },
   async (i, member, reason) => { await member.ban({ reason }); return 'Na-ban'; });
 
-add('say', 'Magpadala ng mensahe bilang bot', async i => {
-  const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
-  if (!i.appPermissions.has(needed)) return warn(i, 'Kailangan ko ng View Channel at Send Messages.');
-  const message = i.options.getString('message', true);
-  const channel = i.options.getChannel('channel') ?? i.channel;
+/* ----- /say ----- */
+// Ginagawang totoong emoji ang :pangalan: (emoji ng bot muna, tapos emoji ng server)
+async function withEmojis(guild, text) {
+  const app = await client.application.emojis.fetch().catch(err => {
+    console.warn('Hindi makuha ang emoji ng bot:', err.message);
+    return null;
+  });
+  const find = name => {
+    for (const list of [app, guild.emojis.cache]) {
+      const found = list?.find(e => e.name === name) ?? list?.find(e => e.name.toLowerCase() === name.toLowerCase());
+      if (found && found.available !== false) return found.toString();
+    }
+    return Object.hasOwn(E, name) ? E[name] : null;
+  };
+  // Hindi ginagalaw ang buo nang emoji o timestamp na <...>
+  return text.replace(/(<(?:a?:\w+:\d+|t:-?\d+(?::\w)?)>)|:(\w{2,32}):/g,
+    (match, whole, name) => whole ?? find(name) ?? match);
+}
+
+// Sinusuri ang channel na pagpapadalhan (nagbabalik ng error text o null)
+function sayProblem(i, channel) {
+  if (!channel?.isTextBased()) return 'Hindi puwedeng padalhan ang channel na iyan.';
+  const send = channel.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages;
+  const needed = [PermissionFlagsBits.ViewChannel, send];
+  if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) return 'Kailangan ko ng View Channel at Send Messages sa channel na iyan.';
+  if (!channel.permissionsFor(i.member)?.has(needed)) return 'Wala kang permission na mag-send sa channel na iyan.';
+  return null;
+}
+
+async function sendSay(i, channel, raw) {
+  const problem = sayProblem(i, channel);
+  if (problem) return warn(i, problem);
+  if (!raw.trim()) return warn(i, 'Walang laman ang mensahe.');
   await deliver(i, 'Ipinapadala ang mensahe', async () => {
-    await channel.send({ content: message, allowedMentions: { parse: [] } });
-    return success(`${SHOP.emojis.verify} Naipadala na!`, `${SHOP.emojis.arrow} Napadala sa <#${channel.id}>:\n\n${message}`);
+    const content = await withEmojis(i.guild, raw);
+    if (content.length > 2000) {
+      return fail(`Masyadong mahaba (${content.length}/2000) pagkapalit ng emoji. Paikliin o hatiin sa dalawa.`);
+    }
+    const sent = await channel.send({ content, allowedMentions: { parse: [] } });
+    return success(`${E.verify} Naipadala na!`, `${E.arrow} [Tingnan ang mensahe](${sent.url}) sa <#${channel.id}>`);
   }, true);
+}
+
+add('say', 'Magpadala ng mensahe bilang bot', async i => {
+  const channel = i.options.getChannel('channel') ?? i.channel;
+  const message = i.options.getString('message');
+  const problem = sayProblem(i, channel);
+  if (problem) return warn(i, problem);
+  // Sa message option, ang \n ay bagong linya
+  if (message !== null) return sendSay(i, channel, message.replace(/\\n/g, '\n'));
+  // Walang message: magbukas ng kahon para sa mahaba at maraming linya
+  await i.showModal(new ModalBuilder()
+    .setCustomId(`say:${channel.id}`)
+    .setTitle('Mensahe ng bot')
+    .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId('message')
+      .setLabel('Mensahe (puwede ang :pangalan: na emoji)')
+      .setStyle(TextInputStyle.Paragraph)
+      .setMaxLength(2000)
+      .setRequired(true))));
 }, c => c
-  .addStringOption(o => o.setName('message').setDescription('Mensaheng ipapadala').setRequired(true).setMaxLength(2000))
-  .addChannelOption(o => o.setName('channel').setDescription('Channel (default: dito mismo)').addChannelTypes(ChannelType.GuildText)),
+  .addStringOption(o => o.setName('message').setDescription('Maikling mensahe (iwan na blangko para sa malaking kahon)').setMaxLength(2000))
+  .addChannelOption(o => o.setName('channel').setDescription('Channel (default: dito mismo)')
+    .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)),
 PermissionFlagsBits.ManageMessages);
+
+async function handleModal(i) {
+  const [action, channelId] = i.customId.split(':');
+  if (action !== 'say') return;
+  if (!i.memberPermissions.has(PermissionFlagsBits.ManageMessages)) return warn(i, 'Wala kang permission para dito.');
+  const channel = await i.guild.channels.fetch(channelId).catch(() => null);
+  return sendSay(i, channel, i.fields.getTextInputValue('message'));
+}
 
 
 add('announce', 'Magpadala ng announcement dito', async i => {
@@ -929,10 +1003,11 @@ client.once(Events.ClientReady, async c => {
 });
 
 client.on(Events.InteractionCreate, async i => {
-  if (!i.inCachedGuild() || !(i.isChatInputCommand() || i.isButton())) return;
-  const label = i.isChatInputCommand() ? `/${i.commandName}` : `button ${i.customId}`;
+  if (!i.inCachedGuild() || !(i.isChatInputCommand() || i.isButton() || i.isModalSubmit())) return;
+  const label = i.isChatInputCommand() ? `/${i.commandName}` : `${i.isButton() ? 'button' : 'modal'} ${i.customId}`;
   try {
     if (i.isButton()) return await handleButton(i);
+    if (i.isModalSubmit()) return await handleModal(i);
     const command = commands.get(i.commandName);
     if (!command) return;
     // Dobleng check ng permission ng gumagamit
