@@ -20,9 +20,9 @@ module.exports = {
     { name: 'Profile Website',              price: '₱350',        description: '🌐 Sariling profile page' },
     { name: 'Discord Server Setup',         price: '₱150',        description: '🛠️ Channels, roles at permissions' },
     { name: 'Ticket Bot Setup',             price: '₱200',        description: '🎫 Ticket system para sa server mo' },
-    { name: 'Business / Portfolio Website', price: '₱300 pataas', description: '💼 Isang pahinang website para sa negosyo o mga gawa mo' },
-    { name: 'Logo / Banner',                price: '₱50 pataas',  description: '🎨 Simpleng design para sa shop o server mo' },
-    { name: 'Custom Bot',                   price: '₱300 pataas', description: '🤖 Giveaway, leveling, verification, logs at iba pa' }
+    { name: 'Business / Portfolio Website', price: '₱300', description: '💼 Isang pahinang website para sa negosyo o mga gawa mo' },
+    { name: 'Logo / Banner',                price: '₱50',  description: '🎨 Simpleng design para sa shop o server mo' },
+    { name: 'Custom Bot',                   price: '₱300', description: '🤖 Giveaway, leveling, verification, logs at iba pa' }
   ],
 
   // Mga paraan ng bayad. Ilagay ang sarili mong detalye.
