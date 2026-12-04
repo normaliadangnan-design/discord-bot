@@ -307,19 +307,39 @@ add('products', 'Tingnan ang mga binebenta at presyo', async i => {
     embed(`${SHOP.name} Products`, productList()));
 });
 
+const SERVICES = [
+  ['PROFILE WEBSITE', '₱350'],
+  ['BUSINESS / PORTFOLIO WEBSITE', '₱300 pataas'],
+  ['SERVER SETUP: BASIC', '₱150'],
+  ['TICKET BOT SETUP', '₱200'],
+  ['SHOP BOT ADD-ONS (/vouch, /payment, auto-role, atbp.)', '₱100 pataas bawat feature'],
+  ['CUSTOM BOT (giveaway, leveling, verification, logs)', '₱300 pataas'],
+  ['LOGO / BANNER (simpleng design)', '₱50 pataas'],
+  ['SHOP TEXT (service post, ToS, price list, FAQ)', '₱50 pataas']
+];
+
+const PACKAGES = [
+  ['STARTER', 'Server setup + rules + logo', '₱200'],
+  ['SELLER', 'Starter + ticket bot + /vouch at /payment', '₱500'],
+  ['PREMIUM', 'Seller + profile website', '₱800']
+];
+
 add('price', 'Tingnan ang presyo ng mga serbisyo', async i => {
+  // Dito kinukuha ang emoji sa oras ng pag-command, kaya animated pa rin ang mga animated
+  const services = SERVICES.map(([name, price]) =>
+    `${SHOP.emojis.arrow} **${name}**\n${SHOP.emojis.money} ${price}`).join('\n\n');
+  const packages = PACKAGES.map(([name, items, price]) =>
+    `${SHOP.emojis.title} **${name}**: **${price}**\n${items}`).join('\n\n');
+
   await deliver(i, 'Kinukuha ang presyo', embed(
     `${SHOP.emojis.title} Listahan ng Presyo`,
     [
-      `${SHOP.emojis.arrow} **TICKET BOT SETUP**`,
-      `${SHOP.emojis.money} Presyo: **₱200**`,
+      services,
       '',
-      `${SHOP.emojis.arrow} **SERVER SETUP: BASIC**`,
-      `${SHOP.emojis.money} Presyo: **₱150**`,
+      `${E.announce} **MGA PACKAGE**`,
+      packages,
       '',
-      `${SHOP.emojis.arrow} **PROFILE WEBSITE**`,
-      `${SHOP.emojis.money} Presyo: **₱350**`,
-      '',
+      `${SHOP.emojis.world} Hindi pa kasama ang bayad sa hosting at domain.`,
       `${SHOP.emojis.gcash} Bayad via **GCash** • ${SHOP.emojis.warning} Magbayad lang sa loob ng ticket!`
     ].join('\n')
   ));
