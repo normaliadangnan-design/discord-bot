@@ -309,35 +309,22 @@ add('products', 'Tingnan ang mga binebenta at presyo', async i => {
 
 const SERVICES = [
   ['PROFILE WEBSITE', '₱350'],
-  ['BUSINESS / PORTFOLIO WEBSITE', '₱300 pataas'],
   ['SERVER SETUP: BASIC', '₱150'],
   ['TICKET BOT SETUP', '₱200'],
-  ['SHOP BOT ADD-ONS (/vouch, /payment, auto-role, atbp.)', '₱100 pataas bawat feature'],
-  ['CUSTOM BOT (giveaway, leveling, verification, logs)', '₱300 pataas'],
-  ['LOGO / BANNER (simpleng design)', '₱50 pataas'],
-  ['SHOP TEXT (service post, ToS, price list, FAQ)', '₱50 pataas']
+  ['BUSINESS / PORTFOLIO WEBSITE', '₱300 pataas'],
+  ['LOGO / BANNER', '₱50 pataas'],
+  ['CUSTOM BOT', '₱300 pataas']
 ];
 
-const PACKAGES = [
-  ['STARTER', 'Server setup + rules + logo', '₱200'],
-  ['SELLER', 'Starter + ticket bot + /vouch at /payment', '₱500'],
-  ['PREMIUM', 'Seller + profile website', '₱800']
-];
+// Iisang listahan para sa /price at /payment. Kinukuha ang emoji sa oras ng pag-command para animated pa rin
+const serviceList = () => SERVICES.map(([name, price]) =>
+  `${SHOP.emojis.arrow} **${name}**\n${SHOP.emojis.money} Presyo: **${price}**`).join('\n\n');
 
 add('price', 'Tingnan ang presyo ng mga serbisyo', async i => {
-  // Dito kinukuha ang emoji sa oras ng pag-command, kaya animated pa rin ang mga animated
-  const services = SERVICES.map(([name, price]) =>
-    `${SHOP.emojis.arrow} **${name}**\n${SHOP.emojis.money} ${price}`).join('\n\n');
-  const packages = PACKAGES.map(([name, items, price]) =>
-    `${SHOP.emojis.title} **${name}**: **${price}**\n${items}`).join('\n\n');
-
   await deliver(i, 'Kinukuha ang presyo', embed(
     `${SHOP.emojis.title} Listahan ng Presyo`,
     [
-      services,
-      '',
-      `${E.announce} **MGA PACKAGE**`,
-      packages,
+      serviceList(),
       '',
       `${SHOP.emojis.world} Hindi pa kasama ang bayad sa hosting at domain.`,
       `${SHOP.emojis.gcash} Bayad via **GCash** • ${SHOP.emojis.warning} Magbayad lang sa loob ng ticket!`
@@ -348,11 +335,20 @@ add('price', 'Tingnan ang presyo ng mga serbisyo', async i => {
 add('payment', 'Ipakita ang paraan ng bayad (sa loob ng ticket)', async i => {
   const ticket = ticketInfo(i.channel);
   if (!ticket) return warn(i, 'Sa loob lang ng ticket ito puwede.');
-  if (!SHOP.payments.length) return warn(i, 'Wala pang payment method. Idagdag sa shop-config.js.');
-  await deliver(i, 'Kinukuha ang payment details',
-    embed('Paraan ng Bayad',
-      SHOP.payments.map(p => `${SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n') +
-      '\n\n📸 Mag-send ng screenshot ng resibo rito pagkabayad. Hintayin ang kumpirmasyon ng staff.'));
+  if (!SHOP.payments?.length) return warn(i, 'Wala pang payment method. Idagdag sa shop-config.js.');
+  await deliver(i, 'Kinukuha ang payment details', () => {
+    const methods = SHOP.payments.map(p =>
+      `${/gcash/i.test(p.name) ? SHOP.emojis.gcash : SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n');
+    return embed(`${SHOP.emojis.title} Paraan ng Bayad`, [
+      serviceList(),
+      '',
+      '━━━━━━━━━━━━━━',
+      methods,
+      '',
+      `${SHOP.emojis.verify} Mag-send ng screenshot ng resibo rito pagkabayad. Hintayin ang kumpirmasyon ng staff.`,
+      `${SHOP.emojis.warning} Kumpirmahin muna sa staff ang final na presyo ng may "pataas" bago magbayad.`
+    ].join('\n'));
+  });
 });
 
 add('done', 'Markahang tapos ang order sa ticket na ito (staff)', async i => {
