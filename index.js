@@ -26,7 +26,8 @@ const EMOJI_IDS = {
   angry: '1577894226195128330', announce: '1577893959580254319', lock: '1577893646785712128',
   heart: '1577893241926455296', gcash: '1576823961868705936', warning: '1576823034252361860',
   world: '1576791994481639504', verify: '1576791687395676220', arrow: '1576790662190202950',
-  dollarsign: '1576790349190529094', weed: '1576790166385852597'
+  dollarsign: '1576790349190529094', weed: '1576790166385852597',
+  star: '1578283769192775690'
 };
 const E = {};
 for (const [name, id] of Object.entries(EMOJI_IDS)) E[name] = `<:${name}:${id}>`;
@@ -421,7 +422,7 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
       const number = (data.vouches[i.guildId] ?? 0) + 1;
       await channel.send({
         embeds: [embed(`Vouch #${number}`,
-          `${'⭐'.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
+          `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`
           .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
         files: [photo],
         allowedMentions: { parse: [] }
