@@ -100,7 +100,7 @@ async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
 
 // Standard na loading animation para sa ibang commands
 const loadingFrames = label => [40, 90].map((p, n) =>
-  embed(`${['⏳', '✨'][n]} ${label}${'.'.repeat(n + 2)}`, `\`${bar(p)}\` ${p}%`));
+  embed(`${[() => E.warning, () => E.verify][n]()} ${label}${'.'.repeat(n + 2)}`, `\`${bar(p)}\` ${p}%`));
 const deliver = (i, label, final, ephemeral = false) =>
   animate(i, loadingFrames(label), final, SPEED, ephemeral);
 
@@ -233,13 +233,13 @@ add('help', 'Listahan ng commands', async i => {
 
 add('ping', 'Tingnan ang bilis ng bot', async i => {
   const ping = client.ws.ping < 0 ? 'sinusukat pa' : `${Math.round(client.ws.ping)}ms`;
-  await deliver(i, 'Sinusukat', embed('🏓 Pong!', `Latency: **${ping}**`));
+  await deliver(i, 'Sinusukat', () => embed(`${E.verify} Pong!`, `Latency: **${ping}**`));
 });
 
 add('avatar', 'Ipakita ang avatar', async i => {
   const user = i.options.getUser('user') ?? i.user;
   await deliver(i, 'Kinukuha ang avatar',
-    embed(`🖼️ Avatar ni ${user.username}`).setImage(user.displayAvatarURL({ size: 1024 })));
+    () => embed(`${E.heart} Avatar ni ${user.username}`).setImage(user.displayAvatarURL({ size: 1024 })));
 }, c => c.addUserOption(o => o.setName('user').setDescription('Kaninong avatar')));
 
 add('userinfo', 'Info ng isang user', async i => {
@@ -252,7 +252,7 @@ add('userinfo', 'Info ng isang user', async i => {
       `**Account ginawa:** <t:${Math.floor(user.createdTimestamp / 1000)}:D>`
     ];
     if (member?.joinedTimestamp) lines.push(`**Sumali sa server:** <t:${Math.floor(member.joinedTimestamp / 1000)}:D>`);
-    return embed('👤 User Info', lines.join('\n')).setThumbnail(user.displayAvatarURL());
+    return embed(`${E.world} User Info`, lines.join('\n')).setThumbnail(user.displayAvatarURL());
   });
 }, c => c.addUserOption(o => o.setName('user').setDescription('Sinong user')));
 
@@ -444,9 +444,9 @@ add('clear', 'Magbura ng messages', async i => {
   if (!i.appPermissions.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory])) {
     return warn(i, 'Kailangan ko ng View Channel, Manage Messages at Read Message History.');
   }
-  await deliver(i, 'Naglilinis', async () => {
+  await deliver(i, `${E.warning} Naglilinis`, async () => {
     const deleted = await i.channel.bulkDelete(i.options.getInteger('dami', true), true);
-    return success('🧹 Tapos na!', `Nabura: **${deleted.size}** (hindi mabubura nang sabay ang lampas 14 na araw)`);
+    return success(`${E.verify} Tapos na!`, `Nabura: **${deleted.size}** (hindi mabubura nang sabay ang lampas 14 na araw)`);
   }, true);
 }, c => c.addIntegerOption(o => o.setName('dami').setDescription('1 hanggang 100').setRequired(true).setMinValue(1).setMaxValue(100)),
 PermissionFlagsBits.ManageMessages);
@@ -490,7 +490,7 @@ function addModeration(name, description, permission, check, style, action, extr
 }
 
 addModeration('timeout', 'I-timeout ang user', PermissionFlagsBits.ModerateMembers, 'moderatable',
-  { icon: '🔇', color: YELLOW, frames: ['⏳ Inihahanda.', '⌛ Pinapatahimik..', '🔇 Tina-timeout...'] },
+  { get icon() { return E.lock; }, color: YELLOW, get frames() { return [`${E.warning} Inihahanda.`, `${E.warning} Pinapatahimik..`, `${E.lock} Tina-timeout...`]; } },
   async (i, member, reason) => {
     const minutes = i.options.getInteger('minuto', true);
     await member.timeout(minutes * 60_000, reason);
@@ -499,15 +499,15 @@ addModeration('timeout', 'I-timeout ang user', PermissionFlagsBits.ModerateMembe
   c => c.addIntegerOption(o => o.setName('minuto').setDescription('Ilang minuto').setRequired(true).setMinValue(1).setMaxValue(40320)));
 
 addModeration('untimeout', 'Alisin ang timeout', PermissionFlagsBits.ModerateMembers, 'moderatable',
-  { icon: '🔊', color: GREEN, frames: ['⏳ Inihahanda.', '⌛ Inaayos..', '🔊 Inaalis ang timeout...'] },
+  { get icon() { return E.verify; }, color: GREEN, get frames() { return [`${E.warning} Inihahanda.`, `${E.warning} Inaayos..`, `${E.verify} Inaalis ang timeout...`]; } },
   async (i, member, reason) => { await member.timeout(null, reason); return 'Inalis ang timeout'; });
 
 addModeration('kick', 'I-kick ang user', PermissionFlagsBits.KickMembers, 'kickable',
-  { icon: '👢', color: YELLOW, frames: ['🎯 Tina-target.', '🦵 Bumubuwelo..', '👢 Kini-kick...'] },
+  { get icon() { return E.angry; }, color: YELLOW, get frames() { return [`${E.warning} Tina-target.`, `${E.angry} Bumubuwelo..`, `${E.angry} Kini-kick...`]; } },
   async (i, member, reason) => { await member.kick(reason); return 'Na-kick'; });
 
 addModeration('ban', 'I-ban ang user', PermissionFlagsBits.BanMembers, 'bannable',
-  { icon: '🔨', color: RED, frames: ['🎯 Tina-target.', '⚡ Inaangat ang ban hammer..', '🔨 Bina-ban...'] },
+  { get icon() { return E.angry; }, color: RED, get frames() { return [`${E.warning} Tina-target.`, `${E.warning} Inaangat ang ban hammer..`, `${E.angry} Bina-ban...`]; } },
   async (i, member, reason) => { await member.ban({ reason }); return 'Na-ban'; });
 
 /* ----- /say ----- */
@@ -842,12 +842,15 @@ const openingTicket = new Set(); // iwas dobleng ticket kapag sunod-sunod ang pi
 const closingTicket = new Set();
 
 async function handleVerify(i, roleId) {
-  const frames = ['🔍 Sinusuri ang account.', '🛡️ Vine-verify..', '🔑 Ibinibigay ang role...']
-    .map((title, n) => embed(title, `\`${bar([30, 65, 95][n])}\``));
+  const frames = [
+    () => embed(`${E.warning} Sinusuri ang account.`, `\`${bar(30)}\``),
+    () => embed(`${E.verify} Vine-verify..`, `\`${bar(65)}\``),
+    () => embed(`${E.verify} Ibinibigay ang role...`, `\`${bar(95)}\``)
+  ].map(fn => fn());
   await animate(i, frames, async () => {
     const role = await i.guild.roles.fetch(roleId);
     if (!safeRole(i.guild, role)) return fail('Hindi maibigay ang role. Sabihan ang admin.');
-    if (i.member.roles.cache.has(role.id)) return notice('ℹ️ Verified ka na!', 'Nasa iyo na ang role.');
+    if (i.member.roles.cache.has(role.id)) return notice(`${E.verify} Verified ka na!`, 'Nasa iyo na ang role.');
     await i.member.roles.add(role, 'Verify button');
     return success(`${E.verify} Verified!`, `Nakuha mo na ang <@&${role.id}> role.`);
   }, SPEED, true);
@@ -858,7 +861,7 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   const topic = `ticket:${i.user.id}:${staffId}:${typeKey}`;
   const channels = await i.guild.channels.fetch();
   const existing = channels.find(c => c?.topic === topic);
-  if (existing) return notice(`ℹ️ May bukas ka pang ${type.label} ticket`, `Pumunta sa <#${existing.id}>`);
+  if (existing) return notice(`${E.warning} May bukas ka pang ${type.label} ticket`, `Pumunta sa <#${existing.id}>`);
 
   const staff = await i.guild.roles.fetch(staffId);
   if (!staff) return fail('Wala na ang staff role. Ipa-setup ulit sa admin.');
@@ -955,7 +958,7 @@ async function handleTicketConfirm(i) {
   closingTicket.add(i.channelId);
   try {
     const frames = [3, 2, 1].map(n => embed(`${E.lock} Isinasara ang ticket`, `# ${n}`, RED));
-    await animate(i, frames, embed('👋 Paalam!', 'Binubura na ang channel.', RED), 1000);
+    await animate(i, frames, () => embed(`${E.lock} Paalam!`, 'Binubura na ang channel.', RED), 1000);
     await i.channel.delete(`Isinara ni ${i.user.username}`);
   } finally {
     closingTicket.delete(i.channelId);
@@ -1044,7 +1047,7 @@ client.on(Events.GuildMemberAdd, async member => {
     const created = Math.floor(member.user.createdTimestamp / 1000);
     const ageDays = Math.floor((Date.now() - member.user.createdTimestamp) / 86_400_000);
     const accountType = member.user.bot ? '🤖 Bot'
-      : ageDays < 7 ? '🆕 New Accountt (wala pang 7 araw)'
+      : ageDays < 7 ? `${E.warning} New Account (wala pang 7 araw)`
       : '👤 User account';
 
     const text = [
