@@ -420,12 +420,10 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
       const credit = data.credits[key]?.[0]; // puwedeng wala
       const item = credit ?? (isCustomer ? 'Customer (walang naka-record na item)' : 'Walang naka-record na order');
       const number = (data.vouches[i.guildId] ?? 0) + 1;
-     await channel.send({
+    await channel.send({
   embeds: [embed(`Vouch #${number}`,
     `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
     .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
-  files: [photo],
-  allowedMentions: { parse: [] }
 });
       if (credit !== undefined) data.credits[key].shift();
       data.vouches[i.guildId] = number;
