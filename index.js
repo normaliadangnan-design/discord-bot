@@ -9,19 +9,19 @@ const {
   ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
 
-// Optional ang canvas. Kapag wala, text embed ang gagamitin imbes na larawan
+// Canvas is optional. Without it, text embeds are used instead of image cards.
 let canvasLib = null;
 try {
   canvasLib = require('@napi-rs/canvas');
 } catch {
-  console.warn('Walang @napi-rs/canvas. Mag-run ng: npm i @napi-rs/canvas (para sa welcome card)');
+  console.warn('No @napi-rs/canvas found. Run: npm i @napi-rs/canvas (for welcome cards)');
 }
 
 const SHOP = require('./shop-config');
 
-/* ========== Custom emojis (Application Emojis ng bot) ==========
-   Kinukuha ang tamang format (static o animated) mula sa Discord pagka-online ng bot.
-   Ang mga ID sa ibaba ay pang-backup lang kung hindi makuha ang listahan. */
+/* ========== Custom emojis (Application Emojis of the bot) ==========
+   Fetches the correct format (static or animated) from Discord on startup.
+   The IDs below are fallbacks only if the list cannot be fetched. */
 const EMOJI_IDS = {
   angry: '1577894226195128330', announce: '1577893959580254319', lock: '1577893646785712128',
   heart: '1577893241926455296', gcash: '1576823961868705936', warning: '1576823034252361860',
@@ -32,7 +32,7 @@ const EMOJI_IDS = {
 const E = {};
 for (const [name, id] of Object.entries(EMOJI_IDS)) E[name] = `<:${name}:${id}>`;
 
-// Mga lumang pangalan na ginagamit ng ibang bahagi ng code at ng shop-config
+// Aliases used by other parts of the code and by shop-config
 const ALIASES = { arrow: 'arrow', money: 'dollarsign', title: 'heart', gcash: 'gcash', warning: 'warning', verify: 'verify', world: 'world' };
 SHOP.emojis = SHOP.emojis ?? {};
 for (const [key, name] of Object.entries(ALIASES)) {
@@ -49,18 +49,19 @@ async function loadEmojis(app) {
       if (found) E[name] = found.toString();
       else missing.push(name);
     }
-    if (missing.length) console.warn('Wala sa Application Emojis ang:', missing.join(', '));
+    if (missing.length) console.warn('Missing Application Emojis:', missing.join(', '));
   } catch (err) {
-    console.warn('Hindi makuha ang emoji list, gagamitin ang backup na ID:', err.message);
+    console.warn('Could not fetch emoji list, using fallback IDs:', err.message);
   }
 }
+
 const { DISCORD_TOKEN, WELCOME_CHANNEL_ID, VOUCH_CHANNEL_ID, CUSTOMER_ROLE_ID, VERIFIED_ROLE_ID } = process.env;
 if (!DISCORD_TOKEN) {
-  console.error('Walang DISCORD_TOKEN sa environment variables');
+  console.error('No DISCORD_TOKEN found in environment variables');
   process.exit(1);
 }
 
-// GuildMembers (privileged) ay para lang sa welcome
+// GuildMembers (privileged) is only needed for the welcome event
 const intents = [GatewayIntentBits.Guilds];
 if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
@@ -71,7 +72,7 @@ const GREEN = 0x22c55e;
 const RED = 0xef4444;
 const YELLOW = 0xf59e0b;
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-const SPEED = 300; // bilis ng animation sa milliseconds (mas mababa = mas mabilis)
+const SPEED = 300; // animation speed in ms (lower = faster)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const embed = (title, text, color = COLOR) => {
   const e = new EmbedBuilder().setColor(color).setTitle(title);
@@ -79,13 +80,13 @@ const embed = (title, text, color = COLOR) => {
   return e;
 };
 const success = (title, text) => embed(title, text, GREEN);
-const fail = text => embed(`${E.angry} Hindi Natuloy`, text, RED);
+const fail = text => embed(`${E.angry} Action Failed`, text, RED);
 const notice = (title, text) => embed(title, text, YELLOW);
 const bar = percent => '█'.repeat(Math.round(percent / 10)) + '░'.repeat(10 - Math.round(percent / 10));
 const secret = content => ({ content, flags: MessageFlags.Ephemeral });
 
-// Animation: ine-edit ang isang message nang paisa-isang frame
-// Ang "final" ay puwedeng embed, message object, o function na gumagawa ng alinman doon
+// Animation: edits a message one frame at a time.
+// "final" can be an embed, a message object, or a function that returns either.
 async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
   const first = { embeds: [frames[0]] };
   if (ephemeral) first.flags = MessageFlags.Ephemeral;
@@ -99,14 +100,15 @@ async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
   await i.editReply(result instanceof EmbedBuilder ? { embeds: [result] } : { embeds: [], ...result });
 }
 
-// Standard na loading animation para sa ibang commands
+// Standard loading animation for most commands
 const loadingFrames = label => [40, 90].map((p, n) =>
-  embed(`${[() => E.warning, () => E.verify][n]()} ${label}${'.'.repeat(n + 2)}`, `\`${bar(p)}\` ${p}%`));
+  embed(`${[() => E.warning, () => E.verify][n]()} ${label}${'.'.repeat(n + 1)}`, `\`${bar(p)}\` ${p}%`));
 const deliver = (i, label, final, ephemeral = false) =>
   animate(i, loadingFrames(label), final, SPEED, ephemeral);
 
-// Animated na private message (error o paalala)
-const warn = (i, text) => deliver(i, 'Sinusuri', fail(text), true);
+// Animated ephemeral error message
+const warn = (i, text) => deliver(i, 'Checking', fail(text), true);
+
 /* ========== Canvas cards (welcome) ========== */
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -140,7 +142,7 @@ async function drawCard({ avatarUrl, title, subtitle, footer, progress, progress
   ctx.fillStyle = bg;
   ctx.fill();
 
-  // Dekorasyon
+  // Decoration
   ctx.save();
   roundRect(ctx, 0, 0, W, H, 32);
   ctx.clip();
@@ -176,7 +178,7 @@ async function drawCard({ avatarUrl, title, subtitle, footer, progress, progress
   ctx.arc(cx, cy, size / 2 + 2, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Teksto
+  // Text
   const x = 290;
   const maxW = W - x - 40;
   ctx.textAlign = 'left';
@@ -226,43 +228,42 @@ function add(name, description, run, build, permission) {
 }
 
 /* ----- General ----- */
-add('help', 'Listahan ng commands', async i => {
+add('help', 'List of available commands', async i => {
   const list = [...commands.values()].map(c => `\`/${c.data.name}\` - ${c.data.description}`);
-  await deliver(i, 'Binubuksan ang menu', embed(`${E.arrow} Mga Command`, list.join('\n')), true);
+  await deliver(i, 'Loading menu', embed(`${E.arrow} Commands`, list.join('\n')), true);
 });
 
-
-add('ping', 'Tingnan ang bilis ng bot', async i => {
-  const ping = client.ws.ping < 0 ? 'sinusukat pa' : `${Math.round(client.ws.ping)}ms`;
-  await deliver(i, 'Sinusukat', () => embed(`${E.verify} Pong!`, `Latency: **${ping}**`));
+add('ping', 'Check the bot\'s latency', async i => {
+  const ping = client.ws.ping < 0 ? 'measuring...' : `${Math.round(client.ws.ping)}ms`;
+  await deliver(i, 'Measuring', () => embed(`${E.verify} Pong!`, `Latency: **${ping}**`));
 });
 
-add('avatar', 'Ipakita ang avatar', async i => {
+add('avatar', 'Show a user\'s avatar', async i => {
   const user = i.options.getUser('user') ?? i.user;
-  await deliver(i, 'Kinukuha ang avatar',
-    () => embed(`${E.heart} Avatar ni ${user.username}`).setImage(user.displayAvatarURL({ size: 1024 })));
-}, c => c.addUserOption(o => o.setName('user').setDescription('Kaninong avatar')));
+  await deliver(i, 'Fetching avatar',
+    () => embed(`${E.heart} Avatar — ${user.username}`).setImage(user.displayAvatarURL({ size: 1024 })));
+}, c => c.addUserOption(o => o.setName('user').setDescription('Whose avatar to show')));
 
-add('userinfo', 'Info ng isang user', async i => {
+add('userinfo', 'Show info about a user', async i => {
   const user = i.options.getUser('user') ?? i.user;
-  await deliver(i, 'Hinahanap ang user', async () => {
+  await deliver(i, 'Looking up user', async () => {
     const member = await i.guild.members.fetch(user.id).catch(() => null);
     const lines = [
       `**Username:** ${user.username}`,
       `**ID:** ${user.id}`,
-      `**Account ginawa:** <t:${Math.floor(user.createdTimestamp / 1000)}:D>`
+      `**Account Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:D>`
     ];
-    if (member?.joinedTimestamp) lines.push(`**Sumali sa server:** <t:${Math.floor(member.joinedTimestamp / 1000)}:D>`);
+    if (member?.joinedTimestamp) lines.push(`**Joined Server:** <t:${Math.floor(member.joinedTimestamp / 1000)}:D>`);
     return embed(`${E.world} User Info`, lines.join('\n')).setThumbnail(user.displayAvatarURL());
   });
-}, c => c.addUserOption(o => o.setName('user').setDescription('Sinong user')));
+}, c => c.addUserOption(o => o.setName('user').setDescription('Target user')));
 
-add('serverinfo', 'Info ng server', async i => {
-  await deliver(i, 'Kinukuha ang server info', async () => {
+add('serverinfo', 'Show server info', async i => {
+  await deliver(i, 'Fetching server info', async () => {
     const g = await client.guilds.fetch({ guild: i.guildId, force: true });
     const e = embed(`${E.world} ${g.name}`, [
       `**Members:** ${g.approximateMemberCount ?? g.memberCount}`,
-      `**Ginawa:** <t:${Math.floor(g.createdTimestamp / 1000)}:D>`,
+      `**Created:** <t:${Math.floor(g.createdTimestamp / 1000)}:D>`,
       `**Boosts:** ${g.premiumSubscriptionCount ?? 0}`
     ].join('\n'));
     if (g.iconURL()) e.setThumbnail(g.iconURL({ size: 256 }));
@@ -270,7 +271,7 @@ add('serverinfo', 'Info ng server', async i => {
   });
 });
 
-/* ========== Shop data (orders at vouch) ========== */
+/* ========== Shop data (orders and vouches) ========== */
 const DATA_DIR = path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'shop.json');
 
@@ -279,7 +280,7 @@ function loadData() {
   try {
     return { ...empty, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
   } catch (err) {
-    // Kapag sira ang file, huminto para hindi ito mapatungan ng blangko
+    // If the file is corrupted, stop — don't overwrite it with blank data
     if (err.code !== 'ENOENT') throw err;
     return empty;
   }
@@ -292,7 +293,7 @@ function saveData() {
   fs.renameSync(`${DATA_FILE}.tmp`, DATA_FILE);
 }
 
-// Basahin ang topic ng ticket channel (null kung hindi ticket)
+// Read the topic of a ticket channel (returns null if not a ticket)
 function ticketInfo(channel) {
   const [tag, ownerId, staffId, type] = (channel?.topic ?? '').split(':');
   return tag === 'ticket' ? { ownerId, staffId, type } : null;
@@ -302,10 +303,10 @@ const isStaff = (i, ticket) => i.member.roles.cache.has(ticket.staffId) ||
 
 /* ========== Shop commands ========== */
 const productList = () => SHOP.products.map(p =>
-  `${SHOP.emojis.arrow} **${p.name}**\n${p.description}\n${SHOP.emojis.money} ${p.price}`).join('\n\n') || 'Wala pang produkto.';
+  `${SHOP.emojis.arrow} **${p.name}**\n${p.description}\n${SHOP.emojis.money} ${p.price}`).join('\n\n') || 'No products listed yet.';
 
-add('products', 'Tingnan ang mga binebenta at presyo', async i => {
-  await deliver(i, 'Binubuksan ang shop',
+add('products', 'View available products and prices', async i => {
+  await deliver(i, 'Opening shop',
     embed(`${SHOP.name} Products`, productList()));
 });
 
@@ -318,109 +319,109 @@ const SERVICES = [
   ['CUSTOM BOT', '₱300']
 ];
 
-// Iisang listahan para sa /price at /payment. Kinukuha ang emoji sa oras ng pag-command para animated pa rin
+// Shared list used by /price and /payment
 const serviceList = () => SERVICES.map(([name, price]) =>
-  `${SHOP.emojis.arrow} **${name}**\n${SHOP.emojis.money} Presyo: **${price}**`).join('\n\n');
+  `${SHOP.emojis.arrow} **${name}**\n${SHOP.emojis.money} Price: **${price}**`).join('\n\n');
 
-add('price', 'Tingnan ang presyo ng mga serbisyo', async i => {
-  await deliver(i, 'Kinukuha ang presyo', embed(
-    `${SHOP.emojis.title} Listahan ng Presyo`,
+add('price', 'View service prices', async i => {
+  await deliver(i, 'Fetching prices', embed(
+    `${SHOP.emojis.title} Price List`,
     [
       serviceList(),
       '',
-      `${SHOP.emojis.world} Hindi pa kasama ang bayad sa hosting at domain.`,
-      `${SHOP.emojis.gcash} Bayad via **GCash** • ${SHOP.emojis.warning} Magbayad lang sa loob ng ticket!`
+      `${SHOP.emojis.world} Hosting and domain fees are not included.`,
+      `${SHOP.emojis.gcash} Payment via **GCash** • ${SHOP.emojis.warning} Bayad lang sa loob ng ticket!`
     ].join('\n')
   ));
 });
 
-add('payment', 'Ipakita ang paraan ng bayad (sa loob ng ticket)', async i => {
+add('payment', 'Show payment methods (inside a ticket only)', async i => {
   const ticket = ticketInfo(i.channel);
-  if (!ticket) return warn(i, 'Sa loob lang ng ticket ito puwede.');
-  if (!SHOP.payments?.length) return warn(i, 'Wala pang payment method. Idagdag sa shop-config.js.');
-  await deliver(i, 'Kinukuha ang payment details', () => {
+  if (!ticket) return warn(i, 'This command can only be used inside a ticket.');
+  if (!SHOP.payments?.length) return warn(i, 'No payment methods set up yet. Add them in shop-config.js.');
+  await deliver(i, 'Fetching payment details', () => {
     const methods = SHOP.payments.map(p =>
       `${/gcash/i.test(p.name) ? SHOP.emojis.gcash : SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n');
-    return embed(`${SHOP.emojis.title} Paraan ng Bayad`, [
+    return embed(`${SHOP.emojis.title} Payment Methods`, [
       serviceList(),
       '',
       '━━━━━━━━━━━━━━',
       methods,
       '',
-      `${SHOP.emojis.verify} Mag-send ng screenshot ng resibo rito pagkabayad. Hintayin ang kumpirmasyon ng staff.`,
+      `${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`,
     ].join('\n'));
   });
 });
 
-add('done', 'Markahang tapos ang order sa ticket na ito (staff)', async i => {
+add('done', 'Mark an order as complete in this ticket (staff only)', async i => {
   const ticket = ticketInfo(i.channel);
-  if (!ticket || ticket.type !== 'order') return warn(i, 'Sa loob lang ng order ticket ito puwede.');
-  if (!isStaff(i, ticket)) return warn(i, 'Staff lang ang puwede nito.');
-  if (ticket.ownerId === i.user.id) return warn(i, 'Hindi mo puwedeng markahan ang sarili mong order.');
-  if (data.done[i.channelId]) return warn(i, 'Namarkahan na ang order na ito.');
+  if (!ticket || ticket.type !== 'order') return warn(i, 'This command can only be used inside an order ticket.');
+  if (!isStaff(i, ticket)) return warn(i, 'Only staff can use this command.');
+  if (ticket.ownerId === i.user.id) return warn(i, 'You cannot mark your own order as done.');
+  if (data.done[i.channelId]) return warn(i, 'This order is already marked as done.');
   const item = i.options.getString('item', true);
 
-  // I-save agad bago ang animation para hindi madoble
+  // Save immediately before the animation to prevent duplicates
   const key = `${i.guildId}:${ticket.ownerId}`;
   data.done[i.channelId] = true;
   (data.credits[key] ??= []).push(item);
   saveData();
 
   let roleNote = '';
-  await deliver(i, 'Tinatapos ang order', async () => {
+  await deliver(i, 'Completing order', async () => {
     if (CUSTOMER_ROLE_ID) {
       try {
         const role = await i.guild.roles.fetch(CUSTOMER_ROLE_ID);
-        if (!safeRole(i.guild, role)) throw new Error('Hindi ligtas o hindi maibigay ang role');
+        if (!safeRole(i.guild, role)) throw new Error('Role is unsafe or cannot be assigned');
         const member = await i.guild.members.fetch(ticket.ownerId);
-        await member.roles.add(role, 'Tapos na ang order');
-        roleNote = `\n${E.verify} Naibigay ang <@&${role.id}> role.`;
+        await member.roles.add(role, 'Order completed');
+        roleNote = `\n${E.verify} <@&${role.id}> role has been given.`;
       } catch (err) {
         console.error('Customer role error:', err.message);
-        roleNote = `\n${E.warning} Hindi naibigay ang customer role.`;
+        roleNote = `\n${E.warning} Could not assign the customer role.`;
       }
     }
-    return success(`${E.verify} Tapos na ang order!`,
-      `**Customer:** <@${ticket.ownerId}>\n**Item:** ${item}${roleNote}\n\n${E.heart} Salamat! Puwede ka nang mag-\`/vouch\`.`);
+    return success(`${E.verify} Order Complete!`,
+      `**Customer:** <@${ticket.ownerId}>\n**Item:** ${item}${roleNote}\n\n${E.heart} Salamat! You can now use \`/vouch\`.`);
   });
-}, c => c.addStringOption(o => o.setName('item').setDescription('Ano ang nabili').setRequired(true).setMaxLength(200)),
+}, c => c.addStringOption(o => o.setName('item').setDescription('What was purchased').setRequired(true).setMaxLength(200)),
 PermissionFlagsBits.ManageMessages);
 
 const vouching = new Set();
 const hasRole = (member, roleId) => Boolean(roleId) && member.roles.cache.has(roleId);
 
-add('vouch', 'Mag-iwan ng review sa shop', async i => {
+add('vouch', 'Leave a review for the shop', async i => {
   const key = `${i.guildId}:${i.user.id}`;
-  if (!VOUCH_CHANNEL_ID) return warn(i, 'Wala pang vouch channel. Sabihan ang admin.');
+  if (!VOUCH_CHANNEL_ID) return warn(i, 'No vouch channel set up yet. Contact an admin.');
 
   const isCustomer = hasRole(i.member, CUSTOMER_ROLE_ID);
   const isVerified = hasRole(i.member, VERIFIED_ROLE_ID);
   if (!data.credits[key]?.length && !isCustomer && !isVerified) {
-    return warn(i, 'Kailangan mo ng verify o customer role para makapag-vouch.');
+    return warn(i, 'You need a verified or customer role to leave a vouch.');
   }
   const proof = i.options.getAttachment('proof', true);
   const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[proof.contentType?.split(';')[0]];
-  if (!ext) return warn(i, 'Larawan lang ang puwedeng proof (PNG, JPG, GIF o WEBP).');
-  if (proof.size > 8 * 1024 * 1024) return warn(i, 'Masyadong malaki ang larawan (max 8MB).');
-  if (vouching.has(key)) return warn(i, 'Ipinapadala pa ang vouch mo.');
+  if (!ext) return warn(i, 'Only images are accepted as proof (PNG, JPG, GIF or WEBP).');
+  if (proof.size > 8 * 1024 * 1024) return warn(i, 'Image is too large (max 8MB).');
+  if (vouching.has(key)) return warn(i, 'Your vouch is still being submitted, sandali lang.');
   vouching.add(key);
 
   try {
     const stars = i.options.getInteger('rating', true);
     const comment = i.options.getString('comment', true);
-    await deliver(i, 'Ipinapadala ang vouch', async () => {
+    await deliver(i, 'Submitting vouch', async () => {
       const channel = await i.guild.channels.fetch(VOUCH_CHANNEL_ID);
       const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles];
       if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) {
-        return fail('Kailangan ng bot ang View Channel, Send Messages, Embed Links at Attach Files sa vouch channel.');
+        return fail('Bot needs View Channel, Send Messages, Embed Links and Attach Files in the vouch channel.');
       }
-      // Ina-upload ulit ang larawan para hindi mawala kapag nag-expire ang link
+      // Re-upload the image so it doesn't expire when the Discord CDN link does
       const photo = new AttachmentBuilder(await downloadImage(proof.url), { name: `proof.${ext}` });
-      const credit = data.credits[key]?.[0]; // puwedeng wala
-      const item = credit ?? (isCustomer ? 'Customer (walang naka-record na item)' : 'Walang naka-record na order');
+      const credit = data.credits[key]?.[0]; // may be undefined
+      const item = credit ?? (isCustomer ? 'Customer (no item on record)' : 'No order on record');
       const number = (data.vouches[i.guildId] ?? 0) + 1;
-          await channel.send({
+      await channel.send({
         embeds: [embed(`Vouch #${number}`,
           `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
           .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
@@ -430,30 +431,29 @@ add('vouch', 'Mag-iwan ng review sa shop', async i => {
       if (credit !== undefined) data.credits[key].shift();
       data.vouches[i.guildId] = number;
       saveData();
-      return success(`${E.heart} Salamat sa vouch!`, `Nasa <#${channel.id}> na.`);
+      return success(`${E.heart} Salamat sa vouch!`, `Posted in <#${channel.id}>.`);
     }, true);
   } finally {
     vouching.delete(key);
   }
 }, c => c
-  .addIntegerOption(o => o.setName('rating').setDescription('1 hanggang 5 stars').setRequired(true).setMinValue(1).setMaxValue(5))
-  .addStringOption(o => o.setName('comment').setDescription('Review mo').setRequired(true).setMaxLength(500))
-  .addAttachmentOption(o => o.setName('proof').setDescription('I-upload ang larawan bilang proof').setRequired(true)));
+  .addIntegerOption(o => o.setName('rating').setDescription('1 to 5 stars').setRequired(true).setMinValue(1).setMaxValue(5))
+  .addStringOption(o => o.setName('comment').setDescription('Your review').setRequired(true).setMaxLength(500))
+  .addAttachmentOption(o => o.setName('proof').setDescription('Upload an image as proof').setRequired(true)));
 
 /* ----- Moderation ----- */
-add('clear', 'Magbura ng messages', async i => {
+add('clear', 'Delete messages in bulk', async i => {
   if (!i.appPermissions.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory])) {
-    return warn(i, 'Kailangan ko ng View Channel, Manage Messages at Read Message History.');
+    return warn(i, 'Bot needs View Channel, Manage Messages and Read Message History.');
   }
-  await deliver(i, `${E.warning} Naglilinis`, async () => {
-    const deleted = await i.channel.bulkDelete(i.options.getInteger('dami', true), true);
-    return success(`${E.verify} Tapos na!`, `Nabura: **${deleted.size}** (hindi mabubura nang sabay ang lampas 14 na araw)`);
+  await deliver(i, `${E.warning} Cleaning up`, async () => {
+    const deleted = await i.channel.bulkDelete(i.options.getInteger('amount', true), true);
+    return success(`${E.verify} Done!`, `Deleted: **${deleted.size}** (messages older than 14 days cannot be bulk deleted)`);
   }, true);
-}, c => c.addIntegerOption(o => o.setName('dami').setDescription('1 hanggang 100').setRequired(true).setMinValue(1).setMaxValue(100)),
+}, c => c.addIntegerOption(o => o.setName('amount').setDescription('1 to 100').setRequired(true).setMinValue(1).setMaxValue(100)),
 PermissionFlagsBits.ManageMessages);
 
-// Safety check: bawal sa sarili, sa bot, at sa mas mataas o kapantay na role
-// getMember: kasama na sa command ang member, kaya walang hintay bago makasagot
+// Safety check: cannot target yourself, the bot, or someone with an equal/higher role
 async function getTarget(i) {
   const user = i.options.getUser('user', true);
   let member = null;
@@ -461,72 +461,72 @@ async function getTarget(i) {
   try {
     member = await i.guild.members.fetch(user.id);
   } catch {
-    problem = 'Wala sa server ang user.';
+    problem = 'That user is not in this server.';
     return { user, member, problem };
   }
-  if (user.id === i.user.id || user.id === client.user.id) problem = 'Hindi puwede sa sarili mo o sa bot.';
+  if (user.id === i.user.id || user.id === client.user.id) problem = 'You cannot target yourself or the bot.';
   else if (i.guild.ownerId !== i.user.id && member.roles.highest.comparePositionTo(i.member.roles.highest) >= 0) {
-    problem = 'Mas mataas o kapantay mo ang role niya.';
+    problem = 'That user has an equal or higher role than you.';
   }
   return { user, member, problem };
 }
 
 function addModeration(name, description, permission, check, style, action, extra) {
-    add(name, description, async i => {
+  add(name, description, async i => {
     const { user, member, problem } = await getTarget(i);
     if (problem) return warn(i, problem);
-       const botMember = i.guild.members.me;
+    const botMember = i.guild.members.me;
     const hasPermission = botMember.permissions.has(permission);
     const canAct = check === 'moderatable' ? member.moderatable
       : check === 'kickable' ? member.kickable
       : check === 'bannable' ? member.bannable
       : false;
     if (!hasPermission || !canAct) {
-      return warn(i, 'Kulang ang permission ng bot, o mas mataas ang role ng user.');
+      return warn(i, 'Bot lacks permission, or the target user has a higher role.');
     }
-    const reason = i.options.getString('dahilan') ?? 'Walang dahilan';
+    const reason = i.options.getString('reason') ?? 'No reason provided';
     const avatar = user.displayAvatarURL({ size: 256 });
     const frames = style.frames.map((title, n) =>
       embed(title, `**${user.username}**\n\`${bar([30, 65, 95][n])}\``, style.color).setThumbnail(avatar));
     await animate(i, frames, async () => {
       const done = await action(i, member, `${i.user.username}: ${reason}`.slice(0, 512));
       return embed(`${style.icon} ${done}`,
-        `**User:** ${user.username}\n**Moderator:** ${i.user.username}\n**Dahilan:** ${reason}`, style.color)
+        `**User:** ${user.username}\n**Moderator:** ${i.user.username}\n**Reason:** ${reason}`, style.color)
         .setThumbnail(avatar).setTimestamp();
     });
   }, c => {
-    c.addUserOption(o => o.setName('user').setDescription('Target').setRequired(true));
+    c.addUserOption(o => o.setName('user').setDescription('Target user').setRequired(true));
     if (extra) extra(c);
-    c.addStringOption(o => o.setName('dahilan').setDescription('Dahilan').setMaxLength(400));
+    c.addStringOption(o => o.setName('reason').setDescription('Reason').setMaxLength(400));
   }, permission);
 }
 
-addModeration('timeout', 'I-timeout ang user', PermissionFlagsBits.ModerateMembers, 'moderatable',
-  { get icon() { return E.lock; }, color: YELLOW, get frames() { return [`${E.warning} Inihahanda.`, `${E.warning} Pinapatahimik..`, `${E.lock} Tina-timeout...`]; } },
+addModeration('timeout', 'Timeout a user', PermissionFlagsBits.ModerateMembers, 'moderatable',
+  { get icon() { return E.lock; }, color: YELLOW, get frames() { return [`${E.warning} Preparing.`, `${E.warning} Silencing..`, `${E.lock} Applying timeout...`]; } },
   async (i, member, reason) => {
-    const minutes = i.options.getInteger('minuto', true);
+    const minutes = i.options.getInteger('minutes', true);
     await member.timeout(minutes * 60_000, reason);
-    return `Na-timeout nang ${minutes} minuto`;
+    return `Timed out for ${minutes} minute(s)`;
   },
-  c => c.addIntegerOption(o => o.setName('minuto').setDescription('Ilang minuto').setRequired(true).setMinValue(1).setMaxValue(40320)));
+  c => c.addIntegerOption(o => o.setName('minutes').setDescription('How many minutes').setRequired(true).setMinValue(1).setMaxValue(40320)));
 
-addModeration('untimeout', 'Alisin ang timeout', PermissionFlagsBits.ModerateMembers, 'moderatable',
-  { get icon() { return E.verify; }, color: GREEN, get frames() { return [`${E.warning} Inihahanda.`, `${E.warning} Inaayos..`, `${E.verify} Inaalis ang timeout...`]; } },
-  async (i, member, reason) => { await member.timeout(null, reason); return 'Inalis ang timeout'; });
+addModeration('untimeout', 'Remove a timeout', PermissionFlagsBits.ModerateMembers, 'moderatable',
+  { get icon() { return E.verify; }, color: GREEN, get frames() { return [`${E.warning} Preparing.`, `${E.warning} Processing..`, `${E.verify} Removing timeout...`]; } },
+  async (i, member, reason) => { await member.timeout(null, reason); return 'Timeout removed'; });
 
-addModeration('kick', 'I-kick ang user', PermissionFlagsBits.KickMembers, 'kickable',
-  { get icon() { return E.angry; }, color: YELLOW, get frames() { return [`${E.warning} Tina-target.`, `${E.angry} Bumubuwelo..`, `${E.angry} Kini-kick...`]; } },
-  async (i, member, reason) => { await member.kick(reason); return 'Na-kick'; });
+addModeration('kick', 'Kick a user', PermissionFlagsBits.KickMembers, 'kickable',
+  { get icon() { return E.angry; }, color: YELLOW, get frames() { return [`${E.warning} Targeting.`, `${E.angry} Winding up..`, `${E.angry} Kicking...`]; } },
+  async (i, member, reason) => { await member.kick(reason); return 'User kicked'; });
 
-addModeration('ban', 'I-ban ang user', PermissionFlagsBits.BanMembers, 'bannable',
-  { get icon() { return E.angry; }, color: RED, get frames() { return [`${E.warning} Tina-target.`, `${E.warning} Inaangat ang ban hammer..`, `${E.angry} Bina-ban...`]; } },
-  async (i, member, reason) => { await member.ban({ reason }); return 'Na-ban'; });
+addModeration('ban', 'Ban a user', PermissionFlagsBits.BanMembers, 'bannable',
+  { get icon() { return E.angry; }, color: RED, get frames() { return [`${E.warning} Targeting.`, `${E.warning} Raising the ban hammer..`, `${E.angry} Banning...`]; } },
+  async (i, member, reason) => { await member.ban({ reason }); return 'User banned'; });
 
 /* ----- /say ----- */
-// Ginagawang totoong emoji ang :pangalan: (emoji ng bot muna, tapos emoji ng server)
+// Converts :name: to actual emojis (bot emojis first, then server emojis)
 async function withEmojis(guild, text) {
   const app = await client.application.emojis.fetch().catch(err => {
-    console.warn('Hindi makuha ang emoji ng bot:', err.message);
+    console.warn('Could not fetch bot emojis:', err.message);
     return null;
   });
   const find = name => {
@@ -536,109 +536,108 @@ async function withEmojis(guild, text) {
     }
     return Object.hasOwn(E, name) ? E[name] : null;
   };
-  // Hindi ginagalaw ang buo nang emoji o timestamp na <...>
+  // Leave already-formatted emojis and timestamps untouched
   return text.replace(/(<(?:a?:\w+:\d+|t:-?\d+(?::\w)?)>)|:(\w{2,32}):/g,
     (match, whole, name) => whole ?? find(name) ?? match);
 }
 
-// Sinusuri ang channel na pagpapadalhan (nagbabalik ng error text o null)
+// Validates the target channel (returns an error string or null)
 function sayProblem(i, channel) {
-  if (!channel?.isTextBased()) return 'Hindi puwedeng padalhan ang channel na iyan.';
+  if (!channel?.isTextBased()) return 'That channel cannot receive messages.';
   const send = channel.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages;
   const needed = [PermissionFlagsBits.ViewChannel, send];
-  if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) return 'Kailangan ko ng View Channel at Send Messages sa channel na iyan.';
-  if (!channel.permissionsFor(i.member)?.has(needed)) return 'Wala kang permission na mag-send sa channel na iyan.';
+  if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) return 'Bot needs View Channel and Send Messages in that channel.';
+  if (!channel.permissionsFor(i.member)?.has(needed)) return 'You do not have permission to send messages in that channel.';
   return null;
 }
 
 async function sendSay(i, channel, raw) {
   const problem = sayProblem(i, channel);
   if (problem) return warn(i, problem);
-  if (!raw.trim()) return warn(i, 'Walang laman ang mensahe.');
-  await deliver(i, 'Ipinapadala ang mensahe', async () => {
+  if (!raw.trim()) return warn(i, 'Message cannot be empty.');
+  await deliver(i, 'Sending message', async () => {
     const content = await withEmojis(i.guild, raw);
     if (content.length > 2000) {
-      return fail(`Masyadong mahaba (${content.length}/2000) pagkapalit ng emoji. Paikliin o hatiin sa dalawa.`);
+      return fail(`Too long after emoji replacement (${content.length}/2000). Please shorten it or split into two.`);
     }
     const sent = await channel.send({ content, allowedMentions: { parse: [] } });
-    return success(`${E.verify} Naipadala na!`, `${E.arrow} [Tingnan ang mensahe](${sent.url}) sa <#${channel.id}>`);
+    return success(`${E.verify} Sent!`, `${E.arrow} [View message](${sent.url}) in <#${channel.id}>`);
   }, true);
 }
 
-add('say', 'Magpadala ng mensahe bilang bot', async i => {
+add('say', 'Send a message as the bot', async i => {
   const channel = i.options.getChannel('channel') ?? i.channel;
   const message = i.options.getString('message');
   const problem = sayProblem(i, channel);
   if (problem) return warn(i, problem);
-  // Sa message option, ang \n ay bagong linya
+  // If a message is provided, \n becomes a real newline
   if (message !== null) return sendSay(i, channel, message.replace(/\\n/g, '\n'));
-  // Walang message: magbukas ng kahon para sa mahaba at maraming linya
+  // No message: open a large text box for multi-line input
   await i.showModal(new ModalBuilder()
     .setCustomId(`say:${channel.id}`)
-    .setTitle('Mensahe ng bot')
+    .setTitle('Bot Message')
     .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder()
       .setCustomId('message')
-      .setLabel('Mensahe (puwede ang :pangalan: na emoji)')
+      .setLabel('Message (supports :emoji_name: format)')
       .setStyle(TextInputStyle.Paragraph)
       .setMaxLength(2000)
       .setRequired(true))));
 }, c => c
-  .addStringOption(o => o.setName('message').setDescription('Maikling mensahe (iwan na blangko para sa malaking kahon)').setMaxLength(2000))
-  .addChannelOption(o => o.setName('channel').setDescription('Channel (default: dito mismo)')
+  .addStringOption(o => o.setName('message').setDescription('Short message (leave blank for a larger input box)').setMaxLength(2000))
+  .addChannelOption(o => o.setName('channel').setDescription('Channel (default: current channel)')
     .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)),
 PermissionFlagsBits.ManageMessages);
 
 async function handleModal(i) {
   const [action, channelId] = i.customId.split(':');
   if (action !== 'say') return;
-  if (!i.memberPermissions.has(PermissionFlagsBits.ManageMessages)) return warn(i, 'Wala kang permission para dito.');
+  if (!i.memberPermissions.has(PermissionFlagsBits.ManageMessages)) return warn(i, 'You do not have permission to use this.');
   const channel = await i.guild.channels.fetch(channelId).catch(() => null);
   return sendSay(i, channel, i.fields.getTextInputValue('message'));
 }
 
-
-add('announce', 'Magpadala ng announcement dito', async i => {
+add('announce', 'Post an announcement in this channel', async i => {
   const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
-  if (!i.appPermissions.has(needed)) return warn(i, 'Kailangan ko ng View Channel, Send Messages at Embed Links.');
-  await deliver(i, 'Ipinapadala', async () => {
+  if (!i.appPermissions.has(needed)) return warn(i, 'Bot needs View Channel, Send Messages and Embed Links.');
+  await deliver(i, 'Posting announcement', async () => {
     await i.channel.send({ embeds: [embed(`${E.announce} Announcement`, i.options.getString('message', true))] });
-    return success(`${E.verify} Naipadala na!`, 'Nasa channel na ang announcement.');
+    return success(`${E.verify} Posted!`, 'Announcement has been sent to the channel.');
   }, true);
-}, c => c.addStringOption(o => o.setName('message').setDescription('Announcement').setRequired(true).setMaxLength(2000)),
+}, c => c.addStringOption(o => o.setName('message').setDescription('Announcement content').setRequired(true).setMaxLength(2000)),
 PermissionFlagsBits.ManageMessages);
 
-add('slowmode', 'Itakda ang slowmode ng channel', async i => {
-  if (!i.appPermissions.has(PermissionFlagsBits.ManageChannels)) return warn(i, 'Kailangan ko ng Manage Channels.');
-  const seconds = i.options.getInteger('segundo', true);
-  await deliver(i, 'Inaayos', async () => {
+add('slowmode', 'Set the slowmode for this channel', async i => {
+  if (!i.appPermissions.has(PermissionFlagsBits.ManageChannels)) return warn(i, 'Bot needs Manage Channels.');
+  const seconds = i.options.getInteger('seconds', true);
+  await deliver(i, 'Applying', async () => {
     await i.channel.setRateLimitPerUser(seconds);
-    return success(`${E.verify} Slowmode`, seconds ? `Naka-set sa **${seconds}s**` : 'Naka-off na');
+    return success(`${E.verify} Slowmode`, seconds ? `Set to **${seconds}s**` : 'Slowmode disabled');
   });
-}, c => c.addIntegerOption(o => o.setName('segundo').setDescription('0 para i-off').setRequired(true).setMinValue(0).setMaxValue(21600)),
+}, c => c.addIntegerOption(o => o.setName('seconds').setDescription('0 to disable').setRequired(true).setMinValue(0).setMaxValue(21600)),
 PermissionFlagsBits.ManageChannels);
 
 function addLock(name, description, value, message) {
   add(name, description, async i => {
     if (!i.appPermissions.has([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageRoles])) {
-      return warn(i, 'Kailangan ko ng Manage Channels at Manage Roles.');
+      return warn(i, 'Bot needs Manage Channels and Manage Roles.');
     }
-    if (i.channel.type !== ChannelType.GuildText) return warn(i, 'Sa text channel lang ito puwede.');
-    await deliver(i, 'Inaayos', async () => {
-      // Kapag nag-lock, payagan muna ang bot para makapag-send pa rin ito
+    if (i.channel.type !== ChannelType.GuildText) return warn(i, 'This command only works in text channels.');
+    await deliver(i, 'Applying', async () => {
+      // When locking, allow the bot itself to still send messages
       if (value === false) await i.channel.permissionOverwrites.edit(client.user, { SendMessages: true });
       await i.channel.permissionOverwrites.edit(i.guild.roles.everyone, { SendMessages: value });
-      return success(message(), `Binago ni ${i.user.username}`);
+      return success(message(), `Changed by ${i.user.username}`);
     });
   }, null, PermissionFlagsBits.ManageChannels);
 }
-addLock('lock', 'I-lock ang channel', false, () => `${E.lock} Naka-lock na ang channel`);
-addLock('unlock', 'I-unlock ang channel', null, () => `${E.lock} Naka-unlock na ang channel`);
+addLock('lock', 'Lock this channel', false, () => `${E.lock} Channel locked`);
+addLock('unlock', 'Unlock this channel', null, () => `${E.lock} Channel unlocked`);
 
-/* ========== Verify at Ticket ========== */
+/* ========== Ticket system ========== */
 const button = (id, label, style, emoji) => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setEmoji(emoji));
 
-// Mga permission na hindi puwedeng ipamigay ng verify button
+// Permissions that must never be granted by any bot-created role
 const DANGEROUS = [
   'Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageMessages',
   'ManageWebhooks', 'ManageNicknames', 'ManageThreads', 'ManageEvents',
@@ -648,11 +647,11 @@ const DANGEROUS = [
 const safeRole = (guild, role) => Boolean(role) && role.id !== guild.id && !role.managed && role.editable &&
   !DANGEROUS.some(flag => role.permissions.has(flag, false));
 
-// Animated na panel na may button at (optional) na larawan
+// Animated panel with a button and an optional image
 async function sendPanel(channel, title, text, row, image = {}) {
-  const message = await channel.send({ embeds: [embed(`${E.warning} Inihahanda.`, `\`${bar(30)}\``)] });
+  const message = await channel.send({ embeds: [embed(`${E.warning} Preparing.`, `\`${bar(30)}\``)] });
   await sleep(SPEED);
-  await message.edit({ embeds: [embed(`${E.verify} Inihahanda..`, `\`${bar(80)}\``)] });
+  await message.edit({ embeds: [embed(`${E.verify} Preparing..`, `\`${bar(80)}\``)] });
   await sleep(SPEED);
   await message.edit({
     embeds: [applyImage(embed(title, text), image)],
@@ -663,76 +662,51 @@ async function sendPanel(channel, title, text, row, image = {}) {
 
 const panelPermissions = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
 
-add('setup-verify', 'Maglagay ng verify button sa channel na ito', async i => {
-  const role = i.options.getRole('role', true);
-  const needed = [...panelPermissions, PermissionFlagsBits.ManageRoles];
-  if (i.options.getAttachment('image')) needed.push(PermissionFlagsBits.AttachFiles);
-  if (!i.appPermissions.has(needed)) {
-    return warn(i, 'Kailangan ko ng View Channel, Send Messages, Embed Links, Manage Roles at Attach Files (kung mag-a-upload ng larawan).');
-  }
-  if (!safeRole(i.guild, role)) {
-    return warn(i, 'Hindi puwede ang role na ito. Dapat mas mababa sa role ng bot at walang admin o moderation permission.');
-  }
-  if (i.guild.ownerId !== i.user.id && role.comparePositionTo(i.member.roles.highest) >= 0) {
-    return warn(i, 'Dapat mas mababa ang role kaysa sa pinakamataas mong role.');
-  }
-  const problem = imageProblem(i);
-  if (problem) return warn(i, problem);
-  await deliver(i, 'Sine-setup', async () => {
-    const image = await resolveImage(i);
-    await sendPanel(i.channel, `${SHOP.emojis.verify} Verification`, `${SHOP.emojis.arrow} Pindutin ang button para makuha ang <@&${role.id}> role.`,
-      button(`verify:${role.id}`, 'Verify', ButtonStyle.Success, SHOP.emojis.verify), image);
-    return success(`${E.verify} Tapos na!`, 'Naka-setup na ang verification.');
-  }, true);
-}, c => addImageOptions(c.addRoleOption(o => o.setName('role').setDescription('Role na ibibigay').setRequired(true))),
-PermissionFlagsBits.Administrator);
-
-
-/* ----- Ticket system: buttons (Order / Support / Partnership) ----- */
+/* ----- Ticket types (Order / Support / Partnership) ----- */
 const TICKET_TYPES = {
   order: {
     label: 'Order', get emoji() { return SHOP.emojis.money; }, color: SHOP.color, short: 'order',
-    description: 'Bumili ng produkto o serbisyo',
+    description: 'Purchase a product or service',
     intro: [
-      '**Ibigay ang detalye ng order mo:**',
-      '{arrow} Ano ang gusto mong bilhin? (tingnan ang `/products`)',
-      '{arrow} May gusto ka bang disenyo o dagdag na detalye?',
-      '{arrow} Anong paraan ng bayad ang gusto mo?',
+      '**Please provide your order details:**',
+      '{arrow} What would you like to buy? (check `/products`)',
+      '{arrow} Any specific design or additional details?',
+      '{arrow} Preferred payment method?',
       '',
-      '{warning} Magbayad lang kapag nakumpirma na ng staff ang order, dito mismo sa ticket.'
+      '{warning} Do not pay until a staff member confirms your order inside this ticket.'
     ]
   },
   support: {
     label: 'Support', get emoji() { return SHOP.emojis.arrow; }, color: GREEN, short: 'support',
-    description: 'Tanong o problema sa order',
+    description: 'Questions or issues with an order',
     intro: [
-      '**Ilarawan ang tanong o problema mo:**',
-      '{arrow} Ano ang nangyari?',
-      '{arrow} Anong order ito, kung mayroon?',
-      '{arrow} Magpadala ng screenshot kung mayroon.'
+      '**Please describe your concern:**',
+      '{arrow} What happened?',
+      '{arrow} Which order is this about, if any?',
+      '{arrow} Attach a screenshot if available.'
     ]
   },
   partner: {
     label: 'Partnership', get emoji() { return SHOP.emojis.world; }, color: 0xec4899, short: 'partner',
-    description: 'Makipag-partner sa shop',
+    description: 'Partner with our shop',
     intro: [
-      '**Ibigay ang detalye ng partnership:**',
-      '{arrow} Pangalan ng server o community',
-      '{arrow} Bilang ng members',
-      '{arrow} Permanent na invite link',
-      '{arrow} Ano ang ino-offer ninyo at ano ang hinihiling ninyo?'
+      '**Please provide partnership details:**',
+      '{arrow} Server or community name',
+      '{arrow} Member count',
+      '{arrow} Permanent invite link',
+      '{arrow} What are you offering and what are you looking for?'
     ]
   }
 };
 
-// Larawan (PNG, JPG, GIF, WEBP): dina-download at ina-upload ulit para hindi mag-expire ang link ng Discord CDN
+// Images are downloaded and re-uploaded so Discord CDN links don't expire
 const imageCache = new Map();
 async function downloadImage(url) {
   if (imageCache.has(url)) return imageCache.get(url);
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.length > 8 * 1024 * 1024) throw new Error('Masyadong malaki ang larawan (max 8MB)');
+  if (buffer.length > 8 * 1024 * 1024) throw new Error('Image is too large (max 8MB)');
   if (imageCache.size >= 5) imageCache.delete(imageCache.keys().next().value);
   imageCache.set(url, buffer);
   return buffer;
@@ -744,16 +718,16 @@ const applyImage = (e, image = {}) => {
   return e;
 };
 
-// Sinusuri ang image options bago magsimula (nagbabalik ng error text o null)
+// Validates image options before starting (returns an error string or null)
 function imageProblem(i) {
   const att = i.options.getAttachment('image');
   const link = i.options.getString('image_url');
-  if (att && !att.contentType?.startsWith('image/')) return 'Larawan lang ang puwede sa "image" option (PNG, JPG, GIF o WEBP).';
-  if (link && !/^https:\/\/\S+$/i.test(link)) return 'Dapat nagsisimula sa https:// ang image_url.';
+  if (att && !att.contentType?.startsWith('image/')) return 'Only images are accepted in the "image" option (PNG, JPG, GIF or WEBP).';
+  if (link && !/^https:\/\/\S+$/i.test(link)) return 'image_url must start with https://';
   return null;
 }
 
-// Kunin ang larawan mula sa options (o sa PANEL_IMAGE_URL sa .env)
+// Resolve the image from options or from PANEL_IMAGE_URL in .env
 async function resolveImage(i) {
   const att = i.options.getAttachment('image');
   if (att) {
@@ -763,14 +737,14 @@ async function resolveImage(i) {
   return link ? { url: link } : {};
 }
 
-// function declaration (hoisted) dahil ginagamit ito ng setup-verify na nasa itaas
+// function declaration (hoisted) so it can be used before it's defined below
 function addImageOptions(c) {
   return c
-    .addAttachmentOption(o => o.setName('image').setDescription('Larawan o GIF para sa panel (i-upload)'))
-    .addStringOption(o => o.setName('image_url').setDescription('Link ng larawan o GIF (https://...)').setMaxLength(500));
+    .addAttachmentOption(o => o.setName('image').setDescription('Image or GIF for the panel (upload)'))
+    .addStringOption(o => o.setName('image_url').setDescription('Image or GIF link (https://...)').setMaxLength(500));
 }
 
-// Kunin ang larawan ng panel para magamit din sa loob ng ticket channel
+// Grab the panel image to reuse inside the ticket channel
 async function ticketImage(i) {
   const url = i.message?.components?.[0]?.components
     ?.find(c => c.type === ComponentType.MediaGallery)?.items?.[0]?.media?.url;
@@ -781,7 +755,7 @@ async function ticketImage(i) {
     const parsed = new URL(url);
     cdn = /(^|\.)discord(app)?\.(com|net)$/.test(parsed.hostname);
     ext = extOf(parsed.pathname);
-  } catch { /* hindi valid na URL */ }
+  } catch { /* invalid URL */ }
   if (cdn && i.guild.members.me.permissions.has(PermissionFlagsBits.AttachFiles)) {
     try {
       return { file: new AttachmentBuilder(await downloadImage(url), { name: `panel.${ext}` }) };
@@ -792,15 +766,14 @@ async function ticketImage(i) {
   return { url };
 }
 
-
-// Ticket panel (Components V2): may mga linya, larawan, at buttons sa loob ng isang box
+// Ticket panel (Components V2): rows, image, and buttons inside a single container
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
   const text = content => new TextDisplayBuilder().setContent(content);
   const box = new ContainerBuilder()
     .setAccentColor(SHOP.color)
     .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(text('Pumili ng uri ng ticket na gusto mong buksan.'))
+    .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
       .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
@@ -823,65 +796,50 @@ async function sendTicketPanel(channel, { staffId, categoryId, image }) {
   });
 }
 
-add('setup-ticket', 'Maglagay ng ticket panel (Order, Support, Partnership)', async i => {
+add('setup-ticket', 'Set up the ticket panel (Order, Support, Partnership)', async i => {
   const staff = i.options.getRole('staff', true);
   const category = i.options.getChannel('category');
   const needed = [...panelPermissions, PermissionFlagsBits.ManageChannels];
   if (i.options.getAttachment('image')) needed.push(PermissionFlagsBits.AttachFiles);
   if (!i.appPermissions.has(needed)) {
-    return warn(i, 'Kailangan ko ng View Channel, Send Messages, Embed Links, Manage Channels at Attach Files (kung mag-a-upload ng larawan).');
+    return warn(i, 'Bot needs View Channel, Send Messages, Embed Links, Manage Channels and Attach Files (if uploading an image).');
   }
-  if (staff.id === i.guild.id) return warn(i, 'Hindi puwedeng @everyone ang staff role.');
+  if (staff.id === i.guild.id) return warn(i, '@everyone cannot be used as the staff role.');
   const problem = imageProblem(i);
   if (problem) return warn(i, problem);
-  await deliver(i, 'Sine-setup ang ticket panel', async () => {
+  await deliver(i, 'Setting up ticket panel', async () => {
     const image = await resolveImage(i);
     await sendTicketPanel(i.channel, {
       staffId: staff.id,
       categoryId: category?.id ?? i.channel.parentId ?? '0',
       image
     });
-    return success(`${E.verify} Tapos na!`, image.file || image.url
-      ? 'Naka-setup na ang ticket panel.'
-      : 'Naka-setup na ang ticket panel, pero walang larawan. Gamitin ang `image` o `image_url` option sa susunod.');
+    return success(`${E.verify} Done!`, image.file || image.url
+      ? 'Ticket panel is ready.'
+      : 'Ticket panel is ready, but walang larawan. Use the `image` or `image_url` option next time.');
   }, true);
 }, c => addImageOptions(c
-  .addRoleOption(o => o.setName('staff').setDescription('Role na sasagot sa tickets').setRequired(true))
-  .addChannelOption(o => o.setName('category').setDescription('Category ng mga ticket').addChannelTypes(ChannelType.GuildCategory))),
+  .addRoleOption(o => o.setName('staff').setDescription('Role that handles tickets').setRequired(true))
+  .addChannelOption(o => o.setName('category').setDescription('Category for ticket channels').addChannelTypes(ChannelType.GuildCategory))),
 PermissionFlagsBits.Administrator);
 
-const openingTicket = new Set(); // iwas dobleng ticket kapag sunod-sunod ang pindot
+const openingTicket = new Set(); // prevent double tickets from rapid button clicks
 const closingTicket = new Set();
-
-async function handleVerify(i, roleId) {
-  const frames = [
-    () => embed(`${E.warning} Sinusuri ang account.`, `\`${bar(30)}\``),
-    () => embed(`${E.verify} Vine-verify..`, `\`${bar(65)}\``),
-    () => embed(`${E.verify} Ibinibigay ang role...`, `\`${bar(95)}\``)
-  ].map(fn => fn());
-  await animate(i, frames, async () => {
-    const role = await i.guild.roles.fetch(roleId);
-    if (!safeRole(i.guild, role)) return fail('Hindi maibigay ang role. Sabihan ang admin.');
-    if (i.member.roles.cache.has(role.id)) return notice(`${E.verify} Verified ka na!`, 'Nasa iyo na ang role.');
-    await i.member.roles.add(role, 'Verify button');
-    return success(`${E.verify} Verified!`, `Nakuha mo na ang <@&${role.id}> role.`);
-  }, SPEED, true);
-}
 
 async function createTicket(i, staffId, categoryId, typeKey) {
   const type = TICKET_TYPES[typeKey];
   const topic = `ticket:${i.user.id}:${staffId}:${typeKey}`;
   const channels = await i.guild.channels.fetch();
   const existing = channels.find(c => c?.topic === topic);
-  if (existing) return notice(`${E.warning} May bukas ka pang ${type.label} ticket`, `Pumunta sa <#${existing.id}>`);
+  if (existing) return notice(`${E.warning} You already have an open ${type.label} ticket`, `Go to <#${existing.id}>`);
 
   const staff = await i.guild.roles.fetch(staffId);
-  if (!staff) return fail('Wala na ang staff role. Ipa-setup ulit sa admin.');
+  if (!staff) return fail('The staff role no longer exists. Please ask an admin to set up the ticket panel again.');
 
-  // Dapat nasa bot ang lahat ng permission na ibibigay nito sa ticket channel
+  // Bot must have all permissions it will grant to the ticket channel
   const needed = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'EmbedLinks', 'ManageChannels', 'UseApplicationCommands'];
   if (!i.guild.members.me.permissions.has(needed.map(name => PermissionFlagsBits[name]))) {
-    return fail('Kulang ang permission ng bot. Kailangan: View Channels, Send Messages, Read Message History, Embed Links, Manage Channels at Use Application Commands.');
+    return fail('Bot is missing permissions. Required: View Channels, Send Messages, Read Message History, Embed Links, Manage Channels and Use Application Commands.');
   }
 
   const member = [
@@ -902,24 +860,24 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   });
   try {
     const image = await ticketImage(i);
-    // Nasa content ang mention dahil hindi nagpi-ping ang mention sa loob ng embed
+    // Mention is in the content because embed mentions don't ping
     const message = await channel.send({
       content: `<@${i.user.id}> <@&${staffId}>`,
-      embeds: [embed(`${SPINNER[0]} Binubuksan ang ${type.label} ticket.`, `\`${bar(30)}\``, type.color)],
+      embeds: [embed(`${SPINNER[0]} Opening ${type.label} ticket.`, `\`${bar(30)}\``, type.color)],
       allowedMentions: { users: [i.user.id], roles: [staffId] }
     });
     await sleep(SPEED);
-    await message.edit({ embeds: [embed(`${SPINNER[4]} Binubuksan ang ${type.label} ticket..`, `\`${bar(65)}\``, type.color)] });
+    await message.edit({ embeds: [embed(`${SPINNER[4]} Opening ${type.label} ticket..`, `\`${bar(65)}\``, type.color)] });
     await sleep(SPEED);
-    await message.edit({ embeds: [embed(`${SPINNER[8]} Binubuksan ang ${type.label} ticket...`, `\`${bar(95)}\``, type.color)] });
+    await message.edit({ embeds: [embed(`${SPINNER[8]} Opening ${type.label} ticket...`, `\`${bar(95)}\``, type.color)] });
     await sleep(SPEED);
     const welcome = embed(`${SHOP.emojis.title} ${type.label} Ticket`, [
       `${type.emoji} Hello <@${i.user.id}>! Salamat sa pagbubukas ng ticket.`,
       '',
       ...type.intro.map(fill),
       '',
-      `${E.warning} Hintayin ang <@&${staffId}>, sasagot sila sa lalong madaling panahon.`,
-      `${E.lock} Pindutin ang **Close Ticket** kapag tapos na.`
+      `${E.warning} Please wait for <@&${staffId}>. Sasagot sila as soon as possible.`,
+      `${E.lock} Click **Close Ticket** when you're done.`
     ].join('\n'), type.color).setTimestamp();
     applyImage(welcome, image);
     await message.edit({
@@ -928,27 +886,27 @@ async function createTicket(i, staffId, categoryId, typeKey) {
       files: image.file ? [image.file] : []
     });
   } catch (err) {
-    // Burahin ang kalahating ticket para makapagbukas ulit ang user
-    await channel.delete('Pumalya ang pag-setup ng ticket').catch(console.error);
+    // Delete the half-created ticket so the user can try again
+    await channel.delete('Ticket setup failed').catch(console.error);
     throw err;
   }
-  return success(`Nagawa ang ${type.label} ticket!`, `Pumunta sa <#${channel.id}>`);
+  return success(`${type.label} ticket created!`, `Go to <#${channel.id}>`);
 }
 
 async function handleTicketOpen(i, typeKey, staffId, categoryId) {
   const type = TICKET_TYPES[typeKey];
-  if (!type) return warn(i, 'Hindi kilalang uri ng ticket.');
-  if (openingTicket.has(i.user.id)) return warn(i, 'Ginagawa pa ang ticket mo.');
+  if (!type) return warn(i, 'Unknown ticket type.');
+  if (openingTicket.has(i.user.id)) return warn(i, 'Your ticket is still being created, sandali lang.');
   openingTicket.add(i.user.id);
   try {
-    await animate(i, loadingFrames(`Binubuksan ang ${type.label}`),
+    await animate(i, loadingFrames(`Opening ${type.label} ticket`),
       () => createTicket(i, staffId, categoryId, typeKey), SPEED, true);
   } finally {
     openingTicket.delete(i.user.id);
   }
 }
 
-// Puwedeng mag-close: may-ari ng ticket, staff, o may Manage Channels
+// Can close: ticket owner, staff, or anyone with Manage Channels
 function ticketAccess(i) {
   const [tag, ownerId, staffId] = (i.channel.topic ?? '').split(':');
   if (tag !== 'ticket') return false;
@@ -957,21 +915,21 @@ function ticketAccess(i) {
 }
 
 async function handleTicketClose(i) {
-  if (!ticketAccess(i)) return warn(i, 'Hindi mo puwedeng isara ang ticket na ito.');
-  await deliver(i, 'Sandali', {
-    embeds: [notice(`${E.warning} Sigurado ka?`, 'Mabubura ang channel at lahat ng messages dito.')],
-    components: [button('ticket_confirm', 'Oo, isara', ButtonStyle.Danger, E.warning)]
+  if (!ticketAccess(i)) return warn(i, 'You do not have permission to close this ticket.');
+  await deliver(i, 'Hold on', {
+    embeds: [notice(`${E.warning} Are you sure?`, 'This channel and all its messages will be deleted.')],
+    components: [button('ticket_confirm', 'Yes, close it', ButtonStyle.Danger, E.warning)]
   }, true);
 }
 
 async function handleTicketConfirm(i) {
-  if (!ticketAccess(i)) return warn(i, 'Hindi mo puwedeng isara ang ticket na ito.');
-  if (closingTicket.has(i.channelId)) return warn(i, 'Isinasara na.');
+  if (!ticketAccess(i)) return warn(i, 'You do not have permission to close this ticket.');
+  if (closingTicket.has(i.channelId)) return warn(i, 'Already closing, sandali lang.');
   closingTicket.add(i.channelId);
   try {
-    const frames = [3, 2, 1].map(n => embed(`${E.lock} Isinasara ang ticket`, `# ${n}`, RED));
-    await animate(i, frames, () => embed(`${E.lock} Paalam!`, 'Binubura na ang channel.', RED), 1000);
-    await i.channel.delete(`Isinara ni ${i.user.username}`);
+    const frames = [3, 2, 1].map(n => embed(`${E.lock} Closing ticket`, `# ${n}`, RED));
+    await animate(i, frames, () => embed(`${E.lock} Goodbye!`, 'Deleting channel...', RED), 1000);
+    await i.channel.delete(`Closed by ${i.user.username}`);
   } finally {
     closingTicket.delete(i.channelId);
   }
@@ -980,17 +938,16 @@ async function handleTicketConfirm(i) {
 function handleButton(i) {
   const [action, a, b, c] = i.customId.split(':');
   if (action === 'ticket_open') return handleTicketOpen(i, a, b, c);
-  if (action === 'verify') return handleVerify(i, a);
   if (action === 'ticket_close') return handleTicketClose(i);
   if (action === 'ticket_confirm') return handleTicketConfirm(i);
-  return warn(i, 'Luma na ang button na ito. Ipa-setup ulit sa admin.');
+  return warn(i, 'This button is outdated. Please ask an admin to set it up again.');
 }
 
 /* ========== Animated status ========== */
 function startStatus() {
   const statuses = [
     () => ({ name: `${SHOP.name} 🛒`, type: ActivityType.Watching }),
-    () => ({ name: '/products para sa presyo', type: ActivityType.Listening }),
+    () => ({ name: '/products for prices', type: ActivityType.Listening }),
     () => ({ name: 'custom', type: ActivityType.Custom, state: '✨ Open for orders ✨' })
   ];
   let index = 0;
@@ -999,21 +956,20 @@ function startStatus() {
     client.user.setPresence({ status: 'online', activities: [activity] });
   };
   update();
-  setInterval(update, 20_000); // huwag masyadong mabilis dahil may rate limit
+  setInterval(update, 20_000); // don't go too fast — there's a rate limit
 }
 
 /* ========== Events ========== */
 client.once(Events.ClientReady, async c => {
-  console.log(`Online na si ${c.user.tag}`);
+  console.log(`Online: ${c.user.tag}`);
   await loadEmojis(c.application);
   startStatus();
   try {
     await c.application.commands.set([...commands.values()].map(cmd => cmd.data.toJSON()));
-    console.log(`Na-register na ang commands (${commands.size})`);
+    console.log(`Commands registered (${commands.size})`);
   } catch (err) {
-    console.error('Hindi na-register ang commands:', err);
+    console.error('Failed to register commands:', err);
   }
-  // Linisin ang lumang cooldown entries
 });
 
 client.on(Events.InteractionCreate, async i => {
@@ -1024,56 +980,55 @@ client.on(Events.InteractionCreate, async i => {
     if (i.isModalSubmit()) return await handleModal(i);
     const command = commands.get(i.commandName);
     if (!command) return;
-    // Dobleng check ng permission ng gumagamit
+    // Double-check the user's permissions
     if (command.permission && !i.memberPermissions.has(command.permission)) {
-      return await warn(i, 'Wala kang permission para dito.');
+      return await warn(i, 'You do not have permission to use this command.');
     }
     await command.run(i);
   } catch (err) {
-    console.error(`Error sa ${label}:`, err);
-    // Animated din ang error, at pinapalitan ang loading message
+    console.error(`Error in ${label}:`, err);
+    // Show an animated error, replacing any loading message already shown
     try {
-      const error = fail('May error. Tingnan ang permissions ng bot.');
+      const error = fail('Something went wrong. Please check the bot\'s permissions.');
       if (i.replied || i.deferred) {
         await i.editReply({ content: '', embeds: [notice(`${E.warning} May problema...`, 'Sandali lang.')], components: [] });
         await sleep(SPEED);
         await i.editReply({ embeds: [error] });
       } else {
-        await deliver(i, 'Sinusuri', error, true);
+        await deliver(i, 'Checking', error, true);
       }
     } catch (replyError) {
-      console.error('Hindi maipakita ang error:', replyError.message);
+      console.error('Could not display error:', replyError.message);
     }
   }
 });
 
-// Welcome: isang send lang, may card na larawan at detalye ng account
+// Welcome: single send, with an image card and account details
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
   try {
     const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID);
     if (!channel?.isTextBased()) return;
 
-    // Petsa at oras ng pagsali, at detalye ng account
     const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
     const created = Math.floor(member.user.createdTimestamp / 1000);
     const ageDays = Math.floor((Date.now() - member.user.createdTimestamp) / 86_400_000);
     const accountType = member.user.bot ? `${E.weed} Bot`
-      : ageDays < 7 ? `${E.warning} New Account (wala pang 7 araw)`
+      : ageDays < 7 ? `${E.warning} New Account (less than 7 days old)`
       : `${E.world} User account`;
 
     const text = [
-      `${SHOP.emojis.verify} **Welcome sa ${member.guild.name}!**`,
+      `${SHOP.emojis.verify} **Welcome to ${member.guild.name}!**`,
       '',
       `${SHOP.emojis.arrow} Ikaw ang member na **#${member.guild.memberCount}**, ${member}!`,
-      `${SHOP.emojis.money} Tingnan ang aming mga serbisyo sa \`/products\``,
-      `${SHOP.emojis.world} Mag-open ng ticket para mag-order!`,
+      `${SHOP.emojis.money} Check out our services with \`/products\``,
+      `${SHOP.emojis.world} Open a ticket to place an order!`,
       '',
-      `${E.verify} **Detalye ng Account**`,
+      `${E.verify} **Account Info**`,
       `**Username:** ${member.user.username}`,
       `**ID:** \`${member.id}\``,
       `**Account Created:** <t:${created}:F> (<t:${created}:R>)`,
-      `**Join:** <t:${joined}:F>`,
+      `**Joined:** <t:${joined}:F>`,
       '',
       `${SHOP.emojis.warning} Basahin ang rules bago mag-order.`
     ].join('\n');
@@ -1097,7 +1052,7 @@ client.on(Events.GuildMemberAdd, async member => {
       }
     }
 
-    // Kapag walang card, avatar na lang bilang thumbnail
+    // If no card, fall back to avatar thumbnail
     if (!files.length) welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
 
     await channel.send({ content: `${member}`, embeds: [welcome], files });
@@ -1105,10 +1060,11 @@ client.on(Events.GuildMemberAdd, async member => {
     console.error('Welcome error:', err.message);
   }
 });
+
 client.on(Events.Error, err => console.error('Client error:', err));
 process.on('unhandledRejection', err => console.error('Unhandled error:', err));
 
 client.login(DISCORD_TOKEN).catch(err => {
-  console.error('Hindi maka-login:', err.message);
+  console.error('Login failed:', err.message);
   process.exit(1);
 });
