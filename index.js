@@ -67,12 +67,11 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = 0x9e9e9e; // gray — overrides SHOP.color for all embeds
+const COLOR = SHOP.color;
 const GREEN = 0x22c55e;
 const RED = 0xef4444;
 const YELLOW = 0xf59e0b;
 const SPEED = 300; // animation speed in ms (lower = faster)
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const embed = (title, text, color = COLOR) => {
   const e = new EmbedBuilder().setColor(color).setTitle(title);
   if (text) e.setDescription(text);
