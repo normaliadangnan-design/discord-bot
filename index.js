@@ -67,7 +67,7 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = 0x808080;
+const COLOR = 0B0B0B;
 const GREEN = COLOR;
 const RED = COLOR;
 const YELLOW = COLOR;
