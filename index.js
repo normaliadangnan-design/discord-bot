@@ -67,7 +67,7 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = #0B0B0B;
+const COLOR = 0x171719;
 const GREEN = COLOR;
 const RED = COLOR;
 const YELLOW = COLOR;
@@ -737,13 +737,12 @@ async function ticketImage(i) {
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
   const text = content => new TextDisplayBuilder().setContent(content);
   const box = new ContainerBuilder()
-  .setAccentColor(COLOR)
-    .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
-    .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
-    .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
-      .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
+  .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
+  .addSeparatorComponents(new SeparatorBuilder())
+  .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
+  .addSeparatorComponents(new SeparatorBuilder())
+  .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
+    .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
   const url = image.file ? `attachment://${image.file.name}` : image.url;
   if (url) {
     box.addSeparatorComponents(new SeparatorBuilder())
