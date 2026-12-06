@@ -284,10 +284,16 @@ const isStaff = (i, ticket) => i.member.roles.cache.has(ticket.staffId) ||
 /* ========== Shop commands ========== */
 // Extra products on top of the ones in shop-config.js
 const EXTRA_PRODUCTS = [
+  const EXTRA_PRODUCTS = [
   {
     name: 'GIVEAWAY BOT SETUP',
     description: 'Giveaway bot setup for your Discord server.',
     price: '₱150 (Basic Setup) • ₱250 (Custom Setup)'
+  },
+  {
+    name: 'ANTI-NUKE / SECURITY BOT SETUP',
+    description: 'Protect your Discord server from nuke attempts, raids, and unauthorized actions.',
+    price: '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)'
   }
 ];
 
