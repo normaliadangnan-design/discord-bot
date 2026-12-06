@@ -292,7 +292,7 @@ const EXTRA_PRODUCTS = [
 ];
 
 const productList = () => [...(SHOP.products ?? []), ...EXTRA_PRODUCTS].map(p =>
-  `${SHOP.emojis.arrow} **${p.name}**\n${p.description}\n${SHOP.emojis.money} ${p.price}`).join('\n\n');
+  `${E.weed} **${p.name}**\n${p.description}\n${SHOP.emojis.money} ${p.price}`).join('\n\n');
 
 add('products', 'View available products and prices', async i => {
   await deliver(i, 'Opening shop', () => embed(`${SHOP.emojis.title} ${SHOP.name} Products`, productList()));
@@ -305,12 +305,12 @@ const SERVICES = [
   ['BUSINESS / PORTFOLIO WEBSITE', '₱300'],
   ['LOGO / BANNER', '₱50'],
   ['CUSTOM BOT', '₱300'],
-  ['GIVEAWAY BOT SETUP', '₱150 (Basic Setup) • ₱250 (Custom Setup)']
+  ['GIVEAWAY BOT SETUP', '₱150 (Basic) • ₱250 (Custom)'],
+  ['ANTI-NUKE / SECURITY BOT SETUP', '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)']  // ← DAGDAG
 ];
-
 // Shared list used by /price and /payment
 const serviceList = () => SERVICES.map(([name, price]) =>
-  `${SHOP.emojis.arrow} **${name}**\n${SHOP.emojis.money} Price: **${price}**`).join('\n\n');
+    `${E.weed} **${name}**\n${SHOP.emojis.money} Price: **${price}**`).join('\n\n');
 
 add('price', 'View service prices', async i => {
   await deliver(i, 'Fetching prices', () => embed(`${SHOP.emojis.title} Price List`, [
