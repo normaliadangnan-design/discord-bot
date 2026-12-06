@@ -67,11 +67,12 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = SHOP.color;
-const GREEN = 0x22c55e;
-const RED = 0xef4444;
-const YELLOW = 0xf59e0b;
+const COLOR = 0x808080;
+const GREEN = COLOR;
+const RED = COLOR;
+const YELLOW = COLOR;
 const SPEED = 300; // animation speed in ms (lower = faster)
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const embed = (title, text, color = COLOR) => {
   const e = new EmbedBuilder().setColor(color).setTitle(title);
   if (text) e.setDescription(text);
@@ -331,14 +332,12 @@ add('payment', 'Show payment methods (inside a ticket only)', async i => {
   await deliver(i, 'Fetching payment details', () => {
     const methods = SHOP.payments.map(p =>
       `${/gcash/i.test(p.name) ? SHOP.emojis.gcash : SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n');
-    return embed(`${SHOP.emojis.title} Payment Methods`, [
-      serviceList(),
-      '',
-      '━━━━━━━━━━━━━━',
-      methods,
-      '',
-      `${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`
-    ].join('\n'));
+   return embed(`${SHOP.emojis.title} Payment Methods`, [
+  '━━━━━━━━━━━━━━',
+  methods,
+  '',
+  `${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`
+].join('\n'));
   });
 });
 
@@ -630,7 +629,10 @@ const safeRole = (guild, role) => Boolean(role) && role.id !== guild.id && !role
 /* ----- Ticket types (Order / Support / Partnership) ----- */
 const TICKET_TYPES = {
   order: {
-    label: 'Order', get emoji() { return SHOP.emojis.money; }, color: SHOP.color, short: 'order',
+    label: 'Order',
+    get emoji() { return SHOP.emojis.money; },
+    color: SHOP.color,
+    short: 'order',
     description: 'Purchase a product or service',
     intro: [
       '**Please provide your order details:**',
@@ -642,7 +644,10 @@ const TICKET_TYPES = {
     ]
   },
   support: {
-    label: 'Support', get emoji() { return SHOP.emojis.arrow; }, color: GREEN, short: 'support',
+    label: 'Support',
+    get emoji() { return SHOP.emojis.arrow; },
+    color: GREEN,
+    short: 'support',
     description: 'Questions or issues with an order',
     intro: [
       '**Please describe your concern:**',
@@ -652,7 +657,10 @@ const TICKET_TYPES = {
     ]
   },
   partner: {
-    label: 'Partnership', get emoji() { return SHOP.emojis.world; }, color: 0xec4899, short: 'partner',
+    label: 'Partnership',
+    get emoji() { return SHOP.emojis.world; },
+    color: COLOR,
+    short: 'partner',
     description: 'Partner with our shop',
     intro: [
       '**Please provide partnership details:**',
@@ -663,7 +671,6 @@ const TICKET_TYPES = {
     ]
   }
 };
-
 // Images are downloaded and re-uploaded so Discord CDN links don't expire
 const MAX_IMAGE = 8 * 1024 * 1024;
 const imageCache = new Map();
@@ -730,7 +737,7 @@ async function ticketImage(i) {
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
   const text = content => new TextDisplayBuilder().setContent(content);
   const box = new ContainerBuilder()
-    .setAccentColor(SHOP.color)
+  .setAccentColor(COLOR)
     .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
@@ -994,28 +1001,42 @@ client.on(Events.GuildMemberAdd, async member => {
       `${SHOP.emojis.warning} Please read the rules before ordering.`
     ].join('\n');
 
-    const welcome = embed(`${SHOP.emojis.title} Welcome, New Member!`, text, 0x3a1d6e);
-    const files = [];
+   const welcome = embed(
+  `${SHOP.emojis.title} Welcome, New Member!`,
+  text,
+  COLOR
+);
 
-    if (canvasLib) {
-      try {
-        const card = await drawCard({
-          avatarUrl: avatarOf(member.user),
-          title: member.displayName,
-          subtitle: `Welcome to ${SHOP.name}!`,
-          footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
-        });
-        files.push(new AttachmentBuilder(card, { name: 'welcome.png' }));
-        welcome.setImage('attachment://welcome.png');
-      } catch (err) {
-        console.error('Welcome card error:', err.message);
-      }
-    }
+const files = [];
 
-    // If no card, fall back to avatar thumbnail
-    if (!files.length) welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+if (canvasLib) {
+  try {
+    const card = await drawCard({
+      avatarUrl: avatarOf(member.user),
+      title: member.displayName,
+      subtitle: `Welcome to ${SHOP.name}!`,
+      footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
+    });
 
-    await channel.send({ content: `${member}`, embeds: [welcome], files });
+    files.push(
+      new AttachmentBuilder(card, { name: 'welcome.png' })
+    );
+
+    welcome.setImage('attachment://welcome.png');
+  } catch (err) {
+    console.error('Welcome card error:', err.message);
+  }
+}
+
+if (!files.length) {
+  welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+}
+
+await channel.send({
+  content: `${member}`,
+  embeds: [welcome],
+  files
+});
   } catch (err) {
     console.error('Welcome error:', err.message);
   }
