@@ -67,7 +67,7 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = SHOP.color;
+const COLOR = 0x9e9e9e; // gray — overrides SHOP.color for all embeds
 const GREEN = 0x22c55e;
 const RED = 0xef4444;
 const YELLOW = 0xf59e0b;
