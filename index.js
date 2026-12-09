@@ -586,7 +586,10 @@ add('announce', 'Post an announcement in this channel', async i => {
   const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
   if (!i.appPermissions.has(needed)) return warn(i, 'Bot needs View Channel, Send Messages and Embed Links.');
   await deliver(i, 'Posting announcement', async () => {
-    await i.channel.send({ embeds: [embed(`${E.announce} Announcement`, i.options.getString('message', true))] });
+       await i.channel.send({
+      components: [toContainer(embed(`${E.announce} Announcement`, i.options.getString('message', true)))],
+      flags: MessageFlags.IsComponentsV2
+    });
     return success(`${E.verify} Posted!`, 'Announcement has been sent to the channel.');
   }, true);
 }, c => c.addStringOption(o => o.setName('message').setDescription('Announcement content').setRequired(true).setMaxLength(2000)),
