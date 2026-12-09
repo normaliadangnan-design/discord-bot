@@ -293,6 +293,11 @@ const EXTRA_PRODUCTS = [
     name: 'ANTI-NUKE / SECURITY BOT SETUP',
     description: 'Protect your Discord server from nuke attempts, raids, and unauthorized actions.',
     price: '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)'
+  },
+  {
+    name: 'BOT HOSTING SETUP',
+    description: 'Keep your Discord bot online 24/7. Includes setup, auto-restart, and logs. Optional monthly hosting: ₱100 – ₱200 per bot.',
+    price: '₱150 (Basic) • ₱300 (Standard) • ₱500 (Premium)'
   }
 ];
 
@@ -311,7 +316,8 @@ const SERVICES = [
   ['LOGO / BANNER', '₱50'],
   ['CUSTOM BOT', '₱300'],
   ['GIVEAWAY BOT SETUP', '₱150 (Basic) • ₱250 (Custom)'],
-  ['ANTI-NUKE / SECURITY BOT SETUP', '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)']  // ← DAGDAG
+  ['ANTI-NUKE / SECURITY BOT SETUP', '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)'],
+  ['BOT HOSTING SETUP', '₱150 (Basic) • ₱300 (Standard) • ₱500 (Premium)']
 ];
 // Shared list used by /price and /payment
 const serviceList = () => SERVICES.map(([name, price]) =>
