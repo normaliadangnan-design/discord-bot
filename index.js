@@ -2,10 +2,11 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const {
-  Client, GatewayIntentBits, Events, SlashCommandBuilder, EmbedBuilder,
+  Client, GatewayIntentBits, Events, SlashCommandBuilder,
   PermissionFlagsBits, MessageFlags, ActivityType, InteractionContextType,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ComponentType, AttachmentBuilder,
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MediaGalleryBuilder,
+  SectionBuilder, ThumbnailBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
 
@@ -67,36 +68,72 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = 0x171719;
+const COLOR = 0x171719; // no longer shown (V2 containers have no color strip), kept for TICKET_TYPES
 const GREEN = COLOR;
 const RED = COLOR;
 const YELLOW = COLOR;
 const SPEED = 300; // animation speed in ms (lower = faster)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const embed = (title, text) => {
-  const e = new EmbedBuilder().setTitle(title);
-  if (text) e.setDescription(text);
-  return e;
-};
 
-const success = (title, text) => embed(title, text, GREEN);
-const fail = text => embed(`${E.angry} Action Failed`, text, RED);
-const notice = (title, text) => embed(title, text, YELLOW);
+// Card = simple description of a message. It is turned into a Components V2
+// container, which has no color strip on the side.
+class Card {
+  constructor(title, text) {
+    this.title = title;
+    this.text = text;
+    this.image = null;
+    this.thumb = null;
+    this.stamp = false;
+  }
+  setImage(url) { this.image = url; return this; }
+  setThumbnail(url) { this.thumb = url; return this; }
+  setTimestamp() { this.stamp = true; return this; }
+  setColor() { return this; } // ignored
+}
+
+const embed = (title, text) => new Card(title, text);
+const success = (title, text) => embed(title, text);
+const fail = text => embed(`${E.angry} Action Failed`, text);
+const notice = (title, text) => embed(title, text);
 const bar = percent => '█'.repeat(Math.round(percent / 10)) + '░'.repeat(10 - Math.round(percent / 10));
 
+// Card -> ContainerBuilder
+const toContainer = card => {
+  const box = new ContainerBuilder();
+  const lines = [];
+  if (card.title) lines.push(`### ${card.title}`);
+  if (card.text) lines.push(card.text);
+  if (card.stamp) lines.push(`-# <t:${Math.floor(Date.now() / 1000)}:f>`);
+  const body = lines.join('\n') || '\u200b';
+
+  if (card.thumb) {
+    box.addSectionComponents(new SectionBuilder()
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(card.thumb)));
+  } else {
+    box.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
+  }
+  if (card.image) {
+    box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems({ media: { url: card.image } }));
+  }
+  return box;
+};
+
 // Animation: edits a message one frame at a time.
-// "final" can be an embed, a message object, or a function that returns either.
+// "final" can be a Card, an object { card, row } (row = button row), or a function returning either.
 async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
-  const first = { embeds: [frames[0]] };
-  if (ephemeral) first.flags = MessageFlags.Ephemeral;
-  await i.reply(first);
+  const flags = MessageFlags.IsComponentsV2 | (ephemeral ? MessageFlags.Ephemeral : 0);
+  await i.reply({ components: [toContainer(frames[0])], flags });
   for (const frame of frames.slice(1)) {
     await sleep(delay);
-    await i.editReply({ embeds: [frame] });
+    await i.editReply({ components: [toContainer(frame)] });
   }
   await sleep(delay);
   const result = typeof final === 'function' ? await final() : final;
-  await i.editReply(result instanceof EmbedBuilder ? { embeds: [result] } : { embeds: [], ...result });
+  const card = result instanceof Card ? result : result.card;
+  const box = toContainer(card);
+  if (!(result instanceof Card) && result.row) box.addActionRowComponents(result.row);
+  await i.editReply({ components: [box] });
 }
 
 // Standard loading animation for most commands
@@ -320,9 +357,9 @@ const SERVICES = [
   ['ANTI-NUKE / SECURITY BOT SETUP', '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)'],
   ['BOT HOSTING SETUP', '₱150 (Basic) • ₱300 (Standard) • ₱500 (Premium)']
 ];
-// Shared list used by /price and /payment
+// Used by /price
 const serviceList = () => SERVICES.map(([name, price]) =>
-    `${E.weed} **${name}**\n${SHOP.emojis.money} Price: **${price}**`).join('\n\n');
+  `${E.weed} **${name}**\n${SHOP.emojis.money} Price: **${price}**`).join('\n\n');
 
 add('price', 'View service prices', async i => {
   await deliver(i, 'Fetching prices', () => embed(`${SHOP.emojis.title} Price List`, [
@@ -339,12 +376,12 @@ add('payment', 'Show payment methods (inside a ticket only)', async i => {
   await deliver(i, 'Fetching payment details', () => {
     const methods = SHOP.payments.map(p =>
       `${/gcash/i.test(p.name) ? SHOP.emojis.gcash : SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n');
-   return embed(`${SHOP.emojis.title} Payment Methods`, [
-  '━━━━━━━━━━━━━━',
-  methods,
-  '',
-  `${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`
-].join('\n'));
+    return embed(`${SHOP.emojis.title} Payment Methods`, [
+      '━━━━━━━━━━━━━━',
+      methods,
+      '',
+      `${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`
+    ].join('\n'));
   });
 });
 
@@ -418,11 +455,15 @@ add('vouch', 'Leave a review for the shop', async i => {
       // Reserve the number before sending so two vouches never get the same one
       const number = (data.vouches[i.guildId] ?? 0) + 1;
       data.vouches[i.guildId] = number;
+      const card = embed(`${E.heart} Vouch #${number}`,
+        `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
+        .setThumbnail(avatarOf(i.user))
+        .setImage(`attachment://proof.${ext}`)
+        .setTimestamp();
       await channel.send({
-        embeds: [embed(`${E.heart} Vouch #${number}`,
-          `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
-          .setThumbnail(avatarOf(i.user)).setImage(`attachment://proof.${ext}`).setTimestamp()],
+        components: [toContainer(card)],
         files: [photo],
+        flags: MessageFlags.IsComponentsV2,
         allowedMentions: { parse: [] }
       });
       if (credit !== undefined) data.credits[key].shift();
@@ -473,11 +514,11 @@ function addModeration(name, description, permission, check, style, action, extr
     const reason = i.options.getString('reason') ?? 'No reason provided';
     const avatar = user.displayAvatarURL({ size: 256 });
     const frames = style.frames.map((title, n) =>
-      embed(title, `**${user.username}**\n\`${bar([30, 65, 95][n])}\``, style.color).setThumbnail(avatar));
+      embed(title, `**${user.username}**\n\`${bar([30, 65, 95][n])}\``).setThumbnail(avatar));
     await animate(i, frames, async () => {
       const done = await action(i, member, `${i.user.username}: ${reason}`.slice(0, 512));
       return embed(`${style.icon} ${done}`,
-        `**User:** ${user.username}\n**Moderator:** ${i.user.username}\n**Reason:** ${reason}`, style.color)
+        `**User:** ${user.username}\n**Moderator:** ${i.user.username}\n**Reason:** ${reason}`)
         .setThumbnail(avatar).setTimestamp();
     });
   }, c => {
@@ -488,7 +529,7 @@ function addModeration(name, description, permission, check, style, action, extr
 }
 
 addModeration('timeout', 'Timeout a user', PermissionFlagsBits.ModerateMembers, 'moderatable',
-  { get icon() { return E.lock; }, color: YELLOW, get frames() { return [`${E.warning} Preparing.`, `${E.warning} Silencing..`, `${E.lock} Applying timeout...`]; } },
+  { get icon() { return E.lock; }, get frames() { return [`${E.warning} Preparing.`, `${E.warning} Silencing..`, `${E.lock} Applying timeout...`]; } },
   async (i, member, reason) => {
     const minutes = i.options.getInteger('minutes', true);
     await member.timeout(minutes * 60_000, reason);
@@ -497,15 +538,15 @@ addModeration('timeout', 'Timeout a user', PermissionFlagsBits.ModerateMembers, 
   c => c.addIntegerOption(o => o.setName('minutes').setDescription('How many minutes').setRequired(true).setMinValue(1).setMaxValue(40320)));
 
 addModeration('untimeout', 'Remove a timeout', PermissionFlagsBits.ModerateMembers, 'moderatable',
-  { get icon() { return E.verify; }, color: GREEN, get frames() { return [`${E.warning} Preparing.`, `${E.warning} Processing..`, `${E.verify} Removing timeout...`]; } },
+  { get icon() { return E.verify; }, get frames() { return [`${E.warning} Preparing.`, `${E.warning} Processing..`, `${E.verify} Removing timeout...`]; } },
   async (i, member, reason) => { await member.timeout(null, reason); return 'Timeout removed'; });
 
 addModeration('kick', 'Kick a user', PermissionFlagsBits.KickMembers, 'kickable',
-  { get icon() { return E.angry; }, color: YELLOW, get frames() { return [`${E.warning} Targeting.`, `${E.angry} Winding up..`, `${E.angry} Kicking...`]; } },
+  { get icon() { return E.angry; }, get frames() { return [`${E.warning} Targeting.`, `${E.angry} Winding up..`, `${E.angry} Kicking...`]; } },
   async (i, member, reason) => { await member.kick(reason); return 'User kicked'; });
 
 addModeration('ban', 'Ban a user', PermissionFlagsBits.BanMembers, 'bannable',
-  { get icon() { return E.angry; }, color: RED, get frames() { return [`${E.warning} Targeting.`, `${E.warning} Raising the ban hammer..`, `${E.angry} Banning...`]; } },
+  { get icon() { return E.angry; }, get frames() { return [`${E.warning} Targeting.`, `${E.warning} Raising the ban hammer..`, `${E.angry} Banning...`]; } },
   async (i, member, reason) => { await member.ban({ reason }); return 'User banned'; });
 
 /* ----- /say ----- */
@@ -586,7 +627,7 @@ add('announce', 'Post an announcement in this channel', async i => {
   const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
   if (!i.appPermissions.has(needed)) return warn(i, 'Bot needs View Channel, Send Messages and Embed Links.');
   await deliver(i, 'Posting announcement', async () => {
-       await i.channel.send({
+    await i.channel.send({
       components: [toContainer(embed(`${E.announce} Announcement`, i.options.getString('message', true)))],
       flags: MessageFlags.IsComponentsV2
     });
@@ -695,10 +736,10 @@ async function downloadImage(url) {
   return buffer;
 }
 const extOf = text => (String(text).match(/\.(png|jpe?g|gif|webp)(\?|$)/i)?.[1] ?? 'png').toLowerCase();
-const applyImage = (e, image = {}) => {
-  if (image.file) e.setImage(`attachment://${image.file.name}`);
-  else if (image.url) e.setImage(image.url);
-  return e;
+const applyImage = (card, image = {}) => {
+  if (image.file) card.setImage(`attachment://${image.file.name}`);
+  else if (image.url) card.setImage(image.url);
+  return card;
 };
 
 // Validates image options before starting (returns an error string or null)
@@ -747,12 +788,12 @@ async function ticketImage(i) {
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
   const text = content => new TextDisplayBuilder().setContent(content);
   const box = new ContainerBuilder()
-  .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
-  .addSeparatorComponents(new SeparatorBuilder())
-  .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
-  .addSeparatorComponents(new SeparatorBuilder())
-  .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
-    .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
+    .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
+      .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
   const url = image.file ? `attachment://${image.file.name}` : image.url;
   if (url) {
     box.addSeparatorComponents(new SeparatorBuilder())
@@ -839,19 +880,23 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   });
   try {
     const image = await ticketImage(i);
-    const opening = (emoji, dots, percent) =>
-      embed(`${emoji} Opening ${type.label} ticket${dots}`, `\`${bar(percent)}\``, type.color);
-    // Mention is in the content because embed mentions don't ping
+    const mentions = `<@${i.user.id}> <@&${staffId}>`;
+    // Components V2 messages cannot have "content", so the ping lives inside the first card
+    const opening = (emoji, dots, percent, withPing = false) =>
+      embed(`${emoji} Opening ${type.label} ticket${dots}`,
+        `${withPing ? `${mentions}\n` : ''}\`${bar(percent)}\``);
+
     const message = await channel.send({
-      content: `<@${i.user.id}> <@&${staffId}>`,
-      embeds: [opening(E.warning, '.', 30)],
+      components: [toContainer(opening(E.warning, '.', 30, true))],
+      flags: MessageFlags.IsComponentsV2,
       allowedMentions: { users: [i.user.id], roles: [staffId] }
     });
     await sleep(SPEED);
-    await message.edit({ embeds: [opening(E.warning, '..', 65)] });
+    await message.edit({ components: [toContainer(opening(E.warning, '..', 65))] });
     await sleep(SPEED);
-    await message.edit({ embeds: [opening(E.verify, '...', 95)] });
+    await message.edit({ components: [toContainer(opening(E.verify, '...', 95))] });
     await sleep(SPEED);
+
     const welcome = embed(`${SHOP.emojis.title} ${type.label} Ticket`, [
       `${type.emoji} Hello <@${i.user.id}>! Thank you for opening a ticket.`,
       '',
@@ -859,11 +904,12 @@ async function createTicket(i, staffId, categoryId, typeKey) {
       '',
       `${E.warning} Please wait for <@&${staffId}>. They will reply as soon as possible.`,
       `${E.lock} Click **Close Ticket** when you're done.`
-    ].join('\n'), type.color).setTimestamp();
+    ].join('\n')).setTimestamp();
     applyImage(welcome, image);
+    const box = toContainer(welcome);
+    box.addActionRowComponents(button('ticket_close', 'Close Ticket', ButtonStyle.Danger, E.lock));
     await message.edit({
-      embeds: [welcome],
-      components: [button('ticket_close', 'Close Ticket', ButtonStyle.Danger, E.lock)],
+      components: [box],
       files: image.file ? [image.file] : []
     });
   } catch (err) {
@@ -896,8 +942,8 @@ function ticketAccess(i) {
 async function handleTicketClose(i) {
   if (!ticketAccess(i)) return warn(i, 'You do not have permission to close this ticket.');
   await deliver(i, 'Hold on', {
-    embeds: [notice(`${E.warning} Are you sure?`, 'This channel and all its messages will be deleted.')],
-    components: [button('ticket_confirm', 'Yes, close it', ButtonStyle.Danger, E.warning)]
+    card: notice(`${E.warning} Are you sure?`, 'This channel and all its messages will be deleted.'),
+    row: button('ticket_confirm', 'Yes, close it', ButtonStyle.Danger, E.warning)
   }, true);
 }
 
@@ -906,8 +952,8 @@ async function handleTicketConfirm(i) {
   if (closingTicket.has(i.channelId)) return warn(i, 'Already closing, sandali lang.');
   closingTicket.add(i.channelId);
   try {
-    const frames = [3, 2, 1].map(n => embed(`${E.lock} Closing ticket`, `# ${n}`, RED));
-    await animate(i, frames, () => embed(`${E.lock} Goodbye!`, 'Deleting channel...', RED), 1000);
+    const frames = [3, 2, 1].map(n => embed(`${E.lock} Closing ticket`, `# ${n}`));
+    await animate(i, frames, () => embed(`${E.lock} Goodbye!`, 'Deleting channel...'), 1000);
     await i.channel.delete(`Closed by ${i.user.username}`);
   } finally {
     closingTicket.delete(i.channelId);
@@ -967,9 +1013,9 @@ client.on(Events.InteractionCreate, async i => {
     try {
       const error = fail('Something went wrong. Please check the bot\'s permissions.');
       if (i.replied || i.deferred) {
-        await i.editReply({ content: '', embeds: [notice(`${E.warning} May problema...`, 'Sandali lang.')], components: [] });
+        await i.editReply({ components: [toContainer(notice(`${E.warning} May problema...`, 'Sandali lang.'))] });
         await sleep(SPEED);
-        await i.editReply({ embeds: [error] });
+        await i.editReply({ components: [toContainer(error)] });
       } else {
         await deliver(i, 'Checking', error, true);
       }
@@ -1010,42 +1056,32 @@ client.on(Events.GuildMemberAdd, async member => {
       `${SHOP.emojis.warning} Please read the rules before ordering.`
     ].join('\n');
 
-   const welcome = embed(
-  `${SHOP.emojis.title} Welcome, New Member!`,
-  text,
-  COLOR
-);
+    const welcome = embed(`${SHOP.emojis.title} Welcome, New Member!`, text);
+    const files = [];
 
-const files = [];
+    if (canvasLib) {
+      try {
+        const card = await drawCard({
+          avatarUrl: avatarOf(member.user),
+          title: member.displayName,
+          subtitle: `Welcome to ${SHOP.name}!`,
+          footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
+        });
+        files.push(new AttachmentBuilder(card, { name: 'welcome.png' }));
+        welcome.setImage('attachment://welcome.png');
+      } catch (err) {
+        console.error('Welcome card error:', err.message);
+      }
+    }
 
-if (canvasLib) {
-  try {
-    const card = await drawCard({
-      avatarUrl: avatarOf(member.user),
-      title: member.displayName,
-      subtitle: `Welcome to ${SHOP.name}!`,
-      footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
+    if (!files.length) welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+
+    await channel.send({
+      components: [toContainer(welcome)],
+      files,
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { users: [member.id] }
     });
-
-    files.push(
-      new AttachmentBuilder(card, { name: 'welcome.png' })
-    );
-
-    welcome.setImage('attachment://welcome.png');
-  } catch (err) {
-    console.error('Welcome card error:', err.message);
-  }
-}
-
-if (!files.length) {
-  welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
-}
-
-await channel.send({
-  content: `${member}`,
-  embeds: [welcome],
-  files
-});
   } catch (err) {
     console.error('Welcome error:', err.message);
   }
