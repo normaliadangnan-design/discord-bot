@@ -78,7 +78,7 @@ const embed = (title, text) => {
   if (text) e.setDescription(text);
   return e;
 };
-};
+
 const success = (title, text) => embed(title, text, GREEN);
 const fail = text => embed(`${E.angry} Action Failed`, text, RED);
 const notice = (title, text) => embed(title, text, YELLOW);
