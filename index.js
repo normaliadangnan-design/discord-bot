@@ -73,10 +73,11 @@ const RED = COLOR;
 const YELLOW = COLOR;
 const SPEED = 300; // animation speed in ms (lower = faster)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const embed = (title, text, color = COLOR) => {
-  const e = new EmbedBuilder().setColor(color).setTitle(title);
+const embed = (title, text) => {
+  const e = new EmbedBuilder().setTitle(title);
   if (text) e.setDescription(text);
   return e;
+};
 };
 const success = (title, text) => embed(title, text, GREEN);
 const fail = text => embed(`${E.angry} Action Failed`, text, RED);
