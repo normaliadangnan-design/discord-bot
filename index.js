@@ -803,12 +803,9 @@ const TICKET_TYPES = {
     short: 'order',
     description: 'Purchase a product or service',
     intro: [
-      '**Please provide your order details:**',
-      '{arrow} What would you like to buy? (check `/products`)',
-      '{arrow} Any specific design or additional details?',
+      '{arrow} What would you like to buy? (see `/products`)',
       '{arrow} Preferred payment method?',
-      '',
-      '{warning} Do not pay until a staff member confirms your order inside this ticket.'
+      '{warning} Do not pay until staff confirms your order.'
     ]
   },
   support: {
@@ -817,10 +814,8 @@ const TICKET_TYPES = {
     short: 'support',
     description: 'Questions or issues with an order',
     intro: [
-      '**Please describe your concern:**',
-      '{arrow} What happened?',
-      '{arrow} Which order is this about, if any?',
-      '{arrow} Attach a screenshot if available.'
+      '{arrow} What happened, and which order is it about?',
+      '{arrow} Attach a screenshot if you have one.'
     ]
   },
   partner: {
@@ -829,11 +824,8 @@ const TICKET_TYPES = {
     short: 'partner',
     description: 'Partner with our shop',
     intro: [
-      '**Please provide partnership details:**',
-      '{arrow} Server or community name',
-      '{arrow} Member count',
-      '{arrow} Permanent invite link',
-      '{arrow} What are you offering and what are you looking for?'
+      '{arrow} Server name and member count',
+      '{arrow} Invite link and what you offer'
     ]
   }
 };
@@ -1016,12 +1008,10 @@ async function createTicket(i, staffId, categoryId, typeKey) {
     await sleep(SPEED);
 
     const welcome = embed(`${SHOP.emojis.title} ${type.label} Ticket`, [
-      `${type.emoji} Hello <@${i.user.id}>! Thank you for opening a ticket.`,
-      '',
+      `${type.emoji} Hello <@${i.user.id}>! Please tell us:`,
       ...type.intro.map(fill),
       '',
-      `${E.warning} Please wait for <@&${staffId}>. They will reply as soon as possible.`,
-      `${E.lock} Click **Close Ticket** when you're done.`
+      `${E.warning} Please wait for <@&${staffId}> to reply.`
     ].join('\n')).setTimestamp();
     applyImage(welcome, image);
     await message.edit({
