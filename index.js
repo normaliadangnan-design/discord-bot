@@ -5,7 +5,7 @@ const {
   Client, GatewayIntentBits, Events, SlashCommandBuilder,
   PermissionFlagsBits, MessageFlags, ActivityType, InteractionContextType,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ComponentType, AttachmentBuilder,
-  ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MediaGalleryBuilder,
+  ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MediaGalleryBuilder,
   SectionBuilder, ThumbnailBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
@@ -21,17 +21,27 @@ try {
 const SHOP = require('./shop-config');
 
 /* ========== Custom emojis (Application Emojis of the bot) ==========
-   Fetches the correct format (static or animated) from Discord on startup.
-   The IDs below are fallbacks only if the list cannot be fetched. */
-const EMOJI_IDS = {
-  angry: '1577894226195128330', announce: '1577893959580254319', lock: '1577893646785712128',
-  heart: '1577893241926455296', gcash: '1576823961868705936', warning: '1576823034252361860',
-  world: '1576791994481639504', verify: '1576791687395676220', arrow: '1576790662190202950',
-  dollarsign: '1576790349190529094', weed: '1576790166385852597',
-  star: '1578283769192775690'
+   On startup (and every 10 minutes) the bot fetches your Application Emojis
+   (Developer Portal -> your app -> Emojis) and uses them by NAME.
+   If an emoji is missing there, a normal unicode emoji is used instead,
+   so you never see broken text like <:heart:123> in messages.
+
+   Emoji names the bot looks for:
+   arrow, star, angry, announce, lock, heart, gcash, warning, world, verify, dollarsign, weed */
+const EMOJI_IDS = {          // fallback IDs, only used if the emoji list cannot be fetched
+  arrow: '1581502155947245779', star: '1578283769192775690', angry: '1577894226195128330',
+  announce: '1577893959580254319', lock: '1577893646785712128', gcash: '1576823961868705936',
+  warning: '1576823034252361860', world: '1576791994481639504', verify: '1576791687395676220',
+  dollarsign: '1576790349190529094', weed: '1576790166385852597'
+};
+const EMOJI_UNICODE = {      // used when an emoji is not uploaded to the application
+  arrow: '➤', star: '⭐', angry: '😡', announce: '📢', lock: '🔒', heart: '💜', gcash: '💙',
+  warning: '🚨', world: '🌐', verify: '✅', dollarsign: '💵', weed: '🌿'
 };
 const E = {};
-for (const [name, id] of Object.entries(EMOJI_IDS)) E[name] = `<:${name}:${id}>`;
+for (const [name, unicode] of Object.entries(EMOJI_UNICODE)) {
+  E[name] = EMOJI_IDS[name] ? `<:${name}:${EMOJI_IDS[name]}>` : unicode;
+}
 
 // Aliases used by other parts of the code and by shop-config
 const ALIASES = { arrow: 'arrow', money: 'dollarsign', title: 'heart', gcash: 'gcash', warning: 'warning', verify: 'verify', world: 'world' };
@@ -45,12 +55,17 @@ async function loadEmojis(app) {
   try {
     const list = await app.emojis.fetch();
     const missing = [];
-    for (const name of Object.keys(EMOJI_IDS)) {
+    for (const name of Object.keys(EMOJI_UNICODE)) {
       const found = list.find(e => e.name === name);
       if (found) E[name] = found.toString();
-      else missing.push(name);
+      else {
+        E[name] = EMOJI_UNICODE[name]; // never keep a stale ID that Discord cannot render
+        missing.push(name);
+      }
     }
-    if (missing.length) console.warn('Missing Application Emojis:', missing.join(', '));
+    if (missing.length) {
+      console.warn(`Missing Application Emojis (using unicode instead): ${missing.join(', ')}. Upload them with these exact names.`);
+    }
   } catch (err) {
     console.warn('Could not fetch emoji list, using fallback IDs:', err.message);
   }
@@ -68,53 +83,88 @@ if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const COLOR = 0x171719; // no longer shown (V2 containers have no color strip), kept for TICKET_TYPES
-const GREEN = COLOR;
-const RED = COLOR;
-const YELLOW = COLOR;
 const SPEED = 300; // animation speed in ms (lower = faster)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Card = simple description of a message. It is turned into a Components V2
-// container, which has no color strip on the side.
+// container (no color strip) with a title, dividers, sections and a footer.
 class Card {
   constructor(title, text) {
     this.title = title;
     this.text = text;
+    this.sections = [];
     this.image = null;
     this.thumb = null;
     this.stamp = false;
   }
+  addSection(text) { if (text) this.sections.push(text); return this; }
   setImage(url) { this.image = url; return this; }
   setThumbnail(url) { this.thumb = url; return this; }
   setTimestamp() { this.stamp = true; return this; }
-  setColor() { return this; } // ignored
 }
 
 const embed = (title, text) => new Card(title, text);
 const success = (title, text) => embed(title, text);
 const fail = text => embed(`${E.angry} Action Failed`, text);
 const notice = (title, text) => embed(title, text);
-const bar = percent => '█'.repeat(Math.round(percent / 10)) + '░'.repeat(10 - Math.round(percent / 10));
+const bar = percent => {
+  const filled = Math.round(percent / 10);
+  return '▰'.repeat(filled) + '▱'.repeat(10 - filled);
+};
+
+const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
+const textBlock = content => new TextDisplayBuilder().setContent(content);
 
 // Card -> ContainerBuilder
-const toContainer = card => {
+// dressed = false is used for animation frames (compact, no footer)
+const toContainer = (card, dressed = true, row = null) => {
   const box = new ContainerBuilder();
-  const lines = [];
-  if (card.title) lines.push(`### ${card.title}`);
-  if (card.text) lines.push(card.text);
-  if (card.stamp) lines.push(`-# <t:${Math.floor(Date.now() / 1000)}:f>`);
-  const body = lines.join('\n') || '\u200b';
+  // Components V2 allows 4000 characters of text per message in total
+  let budget = 3800;
+  const take = content => {
+    const out = content.length > budget ? `${content.slice(0, Math.max(budget - 1, 0))}…` : content;
+    budget -= out.length;
+    return out;
+  };
+  const add = content => {
+    const clipped = take(content);
+    if (clipped.trim()) box.addTextDisplayComponents(textBlock(clipped));
+  };
+
+  const title = card.title ? `### ${card.title}` : '';
+  const hasBody = Boolean(card.text) || card.sections.length > 0;
 
   if (card.thumb) {
+    const body = [title, card.text].filter(Boolean).join('\n') || '\u200b';
     box.addSectionComponents(new SectionBuilder()
-      .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+      .addTextDisplayComponents(textBlock(take(body)))
       .setThumbnailAccessory(new ThumbnailBuilder().setURL(card.thumb)));
+  } else if (!dressed) {
+    add([title, card.text].filter(Boolean).join('\n') || '\u200b');
   } else {
-    box.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
+    if (title) add(title);
+    if (title && hasBody) box.addSeparatorComponents(divider());
+    if (card.text) add(card.text);
   }
+
+  // Many sections would hit the 40-component limit, so group them if needed
+  const per = Math.max(1, Math.ceil(card.sections.length / 12));
+  const groups = [];
+  for (let n = 0; n < card.sections.length; n += per) groups.push(card.sections.slice(n, n + per).join('\n\n'));
+  for (const group of groups) {
+    box.addSeparatorComponents(divider());
+    add(group);
+  }
+
   if (card.image) {
     box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems({ media: { url: card.image } }));
+  }
+  if (row) box.addActionRowComponents(row);
+
+  if (dressed) {
+    const stamp = card.stamp ? ` • <t:${Math.floor(Date.now() / 1000)}:f>` : '';
+    box.addSeparatorComponents(divider());
+    box.addTextDisplayComponents(textBlock(`-# ${E.verify} ${SHOP.name} • Premium Services${stamp}`));
   }
   return box;
 };
@@ -123,21 +173,20 @@ const toContainer = card => {
 // "final" can be a Card, an object { card, row } (row = button row), or a function returning either.
 async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
   const flags = MessageFlags.IsComponentsV2 | (ephemeral ? MessageFlags.Ephemeral : 0);
-  await i.reply({ components: [toContainer(frames[0])], flags });
+  await i.reply({ components: [toContainer(frames[0], false)], flags });
   for (const frame of frames.slice(1)) {
     await sleep(delay);
-    await i.editReply({ components: [toContainer(frame)] });
+    await i.editReply({ components: [toContainer(frame, false)] });
   }
   await sleep(delay);
   const result = typeof final === 'function' ? await final() : final;
   const card = result instanceof Card ? result : result.card;
-  const box = toContainer(card);
-  if (!(result instanceof Card) && result.row) box.addActionRowComponents(result.row);
-  await i.editReply({ components: [box] });
+  const row = result instanceof Card ? null : result.row ?? null;
+  await i.editReply({ components: [toContainer(card, true, row)] });
 }
 
 // Standard loading animation for most commands
-const loadingFrames = label => [40, 90].map((p, n) =>
+const loadingFrames = label => [35, 80].map((p, n) =>
   embed(`${n === 0 ? E.warning : E.verify} ${label}${'.'.repeat(n + 1)}`, `\`${bar(p)}\` ${p}%`));
 const deliver = (i, label, final, ephemeral = false) =>
   animate(i, loadingFrames(label), final, SPEED, ephemeral);
@@ -163,39 +212,68 @@ function fitText(ctx, text, maxWidth) {
   return `${t}…`;
 }
 
-async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#f5c451' }) {
+async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc' }) {
   const { createCanvas, loadImage } = canvasLib;
-  const W = 900;
-  const H = 300;
+  const W = 1000;
+  const H = 340;
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
 
   // Background
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#050308');
-  bg.addColorStop(1, '#3a1d6e');
-  roundRect(ctx, 0, 0, W, H, 32);
+  bg.addColorStop(0, '#06030d');
+  bg.addColorStop(0.55, '#170a33');
+  bg.addColorStop(1, '#3b1a78');
+  roundRect(ctx, 0, 0, W, H, 36);
   ctx.fillStyle = bg;
   ctx.fill();
 
-  // Decoration
   ctx.save();
-  roundRect(ctx, 0, 0, W, H, 32);
+  roundRect(ctx, 0, 0, W, H, 36);
   ctx.clip();
-  ctx.globalAlpha = 0.12;
-  ctx.fillStyle = '#ffffff';
+
+  // Soft glows
+  const glowA = ctx.createRadialGradient(W - 120, 30, 10, W - 120, 30, 320);
+  glowA.addColorStop(0, 'rgba(192,132,252,0.35)');
+  glowA.addColorStop(1, 'rgba(192,132,252,0)');
+  ctx.fillStyle = glowA;
+  ctx.fillRect(0, 0, W, H);
+  const glowB = ctx.createRadialGradient(120, H, 10, 120, H, 300);
+  glowB.addColorStop(0, 'rgba(99,102,241,0.30)');
+  glowB.addColorStop(1, 'rgba(99,102,241,0)');
+  ctx.fillStyle = glowB;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle diagonal lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+  ctx.lineWidth = 2;
+  for (let x = -H; x < W; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, H);
+    ctx.lineTo(x + H, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Border
+  roundRect(ctx, 2, 2, W - 4, H - 4, 34);
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Avatar with glow ring
+  const size = 210;
+  const cx = 60 + size / 2;
+  const cy = H / 2;
+  ctx.save();
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 35;
   ctx.beginPath();
-  ctx.arc(W - 60, 40, 160, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(W - 260, H + 40, 120, 0, Math.PI * 2);
+  ctx.arc(cx, cy, size / 2 + 6, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
   ctx.fill();
   ctx.restore();
 
-  // Avatar
-  const size = 190;
-  const cx = 50 + size / 2;
-  const cy = H / 2;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
@@ -204,29 +282,48 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#f5c451'
   try {
     ctx.drawImage(await loadImage(avatarUrl), cx - size / 2, cy - size / 2, size, size);
   } catch {
-    ctx.fillStyle = '#6b7280';
+    ctx.fillStyle = '#4b5563';
     ctx.fillRect(cx - size / 2, cy - size / 2, size, size);
   }
   ctx.restore();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = accent;
+
+  const ring = ctx.createLinearGradient(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
+  ring.addColorStop(0, '#f0abfc');
+  ring.addColorStop(1, '#818cf8');
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = ring;
   ctx.beginPath();
-  ctx.arc(cx, cy, size / 2 + 2, 0, Math.PI * 2);
+  ctx.arc(cx, cy, size / 2 + 3, 0, Math.PI * 2);
   ctx.stroke();
 
   // Text
-  const x = 290;
-  const maxW = W - x - 40;
+  const x = 330;
+  const maxW = W - x - 50;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 50px sans-serif';
-  ctx.fillText(fitText(ctx, title, maxW), x, 110);
+  ctx.font = 'bold 56px sans-serif';
+  ctx.fillText(fitText(ctx, title, maxW), x, 130);
+
   ctx.fillStyle = accent;
-  ctx.font = '30px sans-serif';
-  ctx.fillText(fitText(ctx, subtitle, maxW), x, 160);
-  ctx.fillStyle = '#a5b4fc';
-  ctx.font = '26px sans-serif';
-  ctx.fillText(fitText(ctx, footer, maxW), x, 225);
+  ctx.font = '600 31px sans-serif';
+  ctx.fillText(fitText(ctx, subtitle, maxW), x, 182);
+
+  // Divider line
+  const line = ctx.createLinearGradient(x, 0, x + maxW, 0);
+  line.addColorStop(0, 'rgba(255,255,255,0.35)');
+  line.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = line;
+  ctx.fillRect(x, 205, maxW, 2);
+
+  // Footer pill
+  ctx.font = '25px sans-serif';
+  const label = fitText(ctx, footer, maxW - 50);
+  const pillW = ctx.measureText(label).width + 44;
+  roundRect(ctx, x, 232, pillW, 50, 25);
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fill();
+  ctx.fillStyle = '#e9d5ff';
+  ctx.fillText(label, x + 22, 266);
   return canvas.toBuffer('image/png');
 }
 
@@ -247,13 +344,21 @@ function add(name, description, run, build, permission) {
 
 /* ----- General ----- */
 add('help', 'List of available commands', async i => {
-  const list = [...commands.values()].map(c => `\`/${c.data.name}\` - ${c.data.description}`);
-  await deliver(i, 'Loading menu', embed(`${E.arrow} Commands`, list.join('\n')), true);
+  const usable = [...commands.values()].filter(c => !c.permission || i.memberPermissions.has(c.permission));
+  const line = c => `\`/${c.data.name}\` — ${c.data.description}`;
+  const general = usable.filter(c => !c.permission);
+  const staff = usable.filter(c => c.permission);
+  await deliver(i, 'Loading menu', () => {
+    const card = embed(`${E.arrow} Command Center`, 'Here is everything you can use.');
+    card.addSection(`**${E.world} General**\n${general.map(line).join('\n')}`);
+    if (staff.length) card.addSection(`**${E.lock} Staff & Moderation**\n${staff.map(line).join('\n')}`);
+    return card;
+  }, true);
 });
 
 add('ping', 'Check the bot\'s latency', async i => {
   const ping = client.ws.ping < 0 ? 'measuring...' : `${Math.round(client.ws.ping)}ms`;
-  await deliver(i, 'Measuring', () => embed(`${E.verify} Pong!`, `Latency: **${ping}**`));
+  await deliver(i, 'Measuring', () => embed(`${E.verify} Pong!`, `${E.arrow} Latency: **${ping}**`));
 });
 
 add('avatar', 'Show a user\'s avatar', async i => {
@@ -267,11 +372,11 @@ add('userinfo', 'Show info about a user', async i => {
   await deliver(i, 'Looking up user', async () => {
     const member = await i.guild.members.fetch(user.id).catch(() => null);
     const lines = [
-      `**Username:** ${user.username}`,
-      `**ID:** ${user.id}`,
-      `**Account Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:D>`
+      `${E.arrow} **Username:** ${user.username}`,
+      `${E.arrow} **ID:** \`${user.id}\``,
+      `${E.arrow} **Account Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:D>`
     ];
-    if (member?.joinedTimestamp) lines.push(`**Joined Server:** <t:${Math.floor(member.joinedTimestamp / 1000)}:D>`);
+    if (member?.joinedTimestamp) lines.push(`${E.arrow} **Joined Server:** <t:${Math.floor(member.joinedTimestamp / 1000)}:D>`);
     return embed(`${E.world} User Info`, lines.join('\n')).setThumbnail(user.displayAvatarURL());
   });
 }, c => c.addUserOption(o => o.setName('user').setDescription('Target user')));
@@ -279,13 +384,13 @@ add('userinfo', 'Show info about a user', async i => {
 add('serverinfo', 'Show server info', async i => {
   await deliver(i, 'Fetching server info', async () => {
     const g = await client.guilds.fetch({ guild: i.guildId, force: true });
-    const e = embed(`${E.world} ${g.name}`, [
-      `**Members:** ${g.approximateMemberCount ?? g.memberCount}`,
-      `**Created:** <t:${Math.floor(g.createdTimestamp / 1000)}:D>`,
-      `**Boosts:** ${g.premiumSubscriptionCount ?? 0}`
+    const card = embed(`${E.world} ${g.name}`, [
+      `${E.arrow} **Members:** ${g.approximateMemberCount ?? g.memberCount}`,
+      `${E.arrow} **Created:** <t:${Math.floor(g.createdTimestamp / 1000)}:D>`,
+      `${E.arrow} **Boosts:** ${g.premiumSubscriptionCount ?? 0}`
     ].join('\n'));
-    if (g.iconURL()) e.setThumbnail(g.iconURL({ size: 256 }));
-    return e;
+    if (g.iconURL()) card.setThumbnail(g.iconURL({ size: 256 }));
+    return card;
   });
 });
 
@@ -298,9 +403,10 @@ function loadData() {
   try {
     return { ...empty, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
   } catch (err) {
-    // If the file is corrupted, stop — don't overwrite it with blank data
-    if (err.code !== 'ENOENT') throw err;
-    return empty;
+    if (err.code === 'ENOENT') return empty;
+    // Corrupted file: stop instead of overwriting it with blank data
+    console.error(`Cannot read ${DATA_FILE}: ${err.message}\nFix or restore the file, then start the bot again.`);
+    process.exit(1);
   }
 }
 const data = loadData();
@@ -339,11 +445,17 @@ const EXTRA_PRODUCTS = [
   }
 ];
 
-const productList = () => [...(SHOP.products ?? []), ...EXTRA_PRODUCTS].map(p =>
-  `${E.weed} **${p.name}**\n${p.description}\n${SHOP.emojis.money} ${p.price}`).join('\n\n');
+const allProducts = () => [...(SHOP.products ?? []), ...EXTRA_PRODUCTS];
 
 add('products', 'View available products and prices', async i => {
-  await deliver(i, 'Opening shop', () => embed(`${SHOP.emojis.title} ${SHOP.name} Products`, productList()));
+  await deliver(i, 'Opening shop', () => {
+    const card = embed(`${SHOP.emojis.title} ${SHOP.name} Products`,
+      `${E.arrow} Browse our services below, then open a ticket to order!`);
+    for (const p of allProducts()) {
+      card.addSection(`${E.weed} **${p.name}**\n${p.description}\n${SHOP.emojis.money} **${p.price}**`);
+    }
+    return card;
+  });
 });
 
 const SERVICES = [
@@ -357,31 +469,28 @@ const SERVICES = [
   ['ANTI-NUKE / SECURITY BOT SETUP', '₱99 (Basic) • ₱149 (Standard) • ₱249 (Premium)'],
   ['BOT HOSTING SETUP', '₱150 (Basic) • ₱300 (Standard) • ₱500 (Premium)']
 ];
-// Used by /price
 const serviceList = () => SERVICES.map(([name, price]) =>
   `${E.weed} **${name}**\n${SHOP.emojis.money} Price: **${price}**`).join('\n\n');
 
 add('price', 'View service prices', async i => {
-  await deliver(i, 'Fetching prices', () => embed(`${SHOP.emojis.title} Price List`, [
-    serviceList(),
-    '',
-    `${SHOP.emojis.world} Hosting and domain fees are not included.`,
-    `${SHOP.emojis.gcash} Payment via **GCash** • ${SHOP.emojis.warning} Bayad lang inside a ticket!`
-  ].join('\n')));
+  await deliver(i, 'Fetching prices', () => embed(`${SHOP.emojis.title} Price List`, serviceList())
+    .addSection([
+      `${SHOP.emojis.world} Hosting and domain fees are not included.`,
+      `${SHOP.emojis.gcash} Payment via **GCash**`,
+      `${SHOP.emojis.warning} Bayad lang inside a ticket!`
+    ].join('\n')));
 });
 
 add('payment', 'Show payment methods (inside a ticket only)', async i => {
   if (!ticketInfo(i.channel)) return warn(i, 'This command can only be used inside a ticket.');
   if (!SHOP.payments?.length) return warn(i, 'No payment methods set up yet. Add them in shop-config.js.');
   await deliver(i, 'Fetching payment details', () => {
-    const methods = SHOP.payments.map(p =>
-      `${/gcash/i.test(p.name) ? SHOP.emojis.gcash : SHOP.emojis.money} **${p.name}**\n${p.details}`).join('\n\n');
-    return embed(`${SHOP.emojis.title} Payment Methods`, [
-      '━━━━━━━━━━━━━━',
-      methods,
-      '',
-      `${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`
-    ].join('\n'));
+    const card = embed(`${SHOP.emojis.title} Payment Methods`, `${E.arrow} Choose a method and pay inside this ticket.`);
+    for (const p of SHOP.payments) {
+      card.addSection(`${/gcash/i.test(p.name) ? SHOP.emojis.gcash : SHOP.emojis.money} **${p.name}**\n${p.details}`);
+    }
+    card.addSection(`${SHOP.emojis.verify} Send a screenshot of your receipt here after paying. Wait for staff confirmation.`);
+    return card;
   });
 });
 
@@ -414,13 +523,14 @@ add('done', 'Mark an order as complete in this ticket (staff only)', async i => 
       }
     }
     return success(`${E.verify} Order Complete!`,
-      `**Customer:** <@${ticket.ownerId}>\n**Item:** ${item}${roleNote}\n\n${E.heart} Salamat! You can now use \`/vouch\`.`);
+      `${E.arrow} **Customer:** <@${ticket.ownerId}>\n${E.arrow} **Item:** ${item}${roleNote}\n\n${E.heart} Salamat! You can now use \`/vouch\`.`);
   });
 }, c => c.addStringOption(o => o.setName('item').setDescription('What was purchased').setRequired(true).setMaxLength(200)),
 PermissionFlagsBits.ManageMessages);
 
 const vouching = new Set();
 const hasRole = (member, roleId) => Boolean(roleId) && member.roles.cache.has(roleId);
+const RATING_LABELS = ['Poor', 'Fair', 'Good', 'Great', 'Excellent'];
 
 add('vouch', 'Leave a review for the shop', async i => {
   const key = `${i.guildId}:${i.user.id}`;
@@ -432,7 +542,7 @@ add('vouch', 'Leave a review for the shop', async i => {
     return warn(i, 'You need a verified or customer role to leave a vouch.');
   }
   const proof = i.options.getAttachment('proof', true);
-  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[proof.contentType?.split(';')[0]];
+  const ext = IMAGE_TYPES[proof.contentType?.split(';')[0]];
   if (!ext) return warn(i, 'Only images are accepted as proof (PNG, JPG, GIF or WEBP).');
   if (proof.size > MAX_IMAGE) return warn(i, 'Image is too large (max 8MB).');
   if (vouching.has(key)) return warn(i, 'Your vouch is still being submitted, sandali lang.');
@@ -442,7 +552,8 @@ add('vouch', 'Leave a review for the shop', async i => {
     const stars = i.options.getInteger('rating', true);
     const comment = i.options.getString('comment', true);
     await deliver(i, 'Submitting vouch', async () => {
-      const channel = await i.guild.channels.fetch(VOUCH_CHANNEL_ID);
+      const channel = await i.guild.channels.fetch(VOUCH_CHANNEL_ID).catch(() => null);
+      if (!channel?.isTextBased()) return fail('The vouch channel could not be found. Contact an admin.');
       const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles];
       if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) {
@@ -452,23 +563,31 @@ add('vouch', 'Leave a review for the shop', async i => {
       const photo = new AttachmentBuilder(await downloadImage(proof.url), { name: `proof.${ext}` });
       const credit = data.credits[key]?.[0]; // may be undefined
       const item = credit ?? (isCustomer ? 'Customer (no item on record)' : 'No order on record');
-      // Reserve the number before sending so two vouches never get the same one
-      const number = (data.vouches[i.guildId] ?? 0) + 1;
-      data.vouches[i.guildId] = number;
+
+      // Reserve the number right away so two vouches never get the same one,
+      // and give it back if sending fails so no number is skipped
+      const number = data.vouches[i.guildId] = (data.vouches[i.guildId] ?? 0) + 1;
       const card = embed(`${E.heart} Vouch #${number}`,
-        `${E.star.repeat(stars)}\n\n**User:** ${i.user}\n**Item:** ${item}\n**Review:** ${comment}`)
+        `${E.star.repeat(stars)}  **${RATING_LABELS[stars - 1]}** (${stars}/5)`)
+        .addSection(`${E.arrow} **User:** ${i.user}\n${E.arrow} **Item:** ${item}`)
+        .addSection(`**Review**\n${comment}`)
         .setThumbnail(avatarOf(i.user))
         .setImage(`attachment://proof.${ext}`)
         .setTimestamp();
-      await channel.send({
-        components: [toContainer(card)],
-        files: [photo],
-        flags: MessageFlags.IsComponentsV2,
-        allowedMentions: { parse: [] }
-      });
+      try {
+        await channel.send({
+          components: [toContainer(card)],
+          files: [photo],
+          flags: MessageFlags.IsComponentsV2,
+          allowedMentions: { parse: [] }
+        });
+      } catch (err) {
+        if (data.vouches[i.guildId] === number) data.vouches[i.guildId] = number - 1;
+        throw err;
+      }
       if (credit !== undefined) data.credits[key].shift();
       saveData();
-      return success(`${E.heart} Salamat sa vouch!`, `Posted in <#${channel.id}>.`);
+      return success(`${E.heart} Salamat sa vouch!`, `${E.arrow} Posted in <#${channel.id}>.`);
     }, true);
   } finally {
     vouching.delete(key);
@@ -485,7 +604,7 @@ add('clear', 'Delete messages in bulk', async i => {
   }
   await deliver(i, 'Cleaning up', async () => {
     const deleted = await i.channel.bulkDelete(i.options.getInteger('amount', true), true);
-    return success(`${E.verify} Done!`, `Deleted: **${deleted.size}** (messages older than 14 days cannot be bulk deleted)`);
+    return success(`${E.verify} Done!`, `${E.arrow} Deleted: **${deleted.size}**\n-# Messages older than 14 days cannot be bulk deleted.`);
   }, true);
 }, c => c.addIntegerOption(o => o.setName('amount').setDescription('1 to 100').setRequired(true).setMinValue(1).setMaxValue(100)),
 PermissionFlagsBits.ManageMessages);
@@ -518,7 +637,7 @@ function addModeration(name, description, permission, check, style, action, extr
     await animate(i, frames, async () => {
       const done = await action(i, member, `${i.user.username}: ${reason}`.slice(0, 512));
       return embed(`${style.icon} ${done}`,
-        `**User:** ${user.username}\n**Moderator:** ${i.user.username}\n**Reason:** ${reason}`)
+        `${E.arrow} **User:** ${user.username}\n${E.arrow} **Moderator:** ${i.user.username}\n${E.arrow} **Reason:** ${reason}`)
         .setThumbnail(avatar).setTimestamp();
     });
   }, c => {
@@ -551,11 +670,8 @@ addModeration('ban', 'Ban a user', PermissionFlagsBits.BanMembers, 'bannable',
 
 /* ----- /say ----- */
 // Converts :name: to actual emojis (bot emojis first, then server emojis)
-async function withEmojis(guild, text) {
-  const app = await client.application.emojis.fetch().catch(err => {
-    console.warn('Could not fetch bot emojis:', err.message);
-    return null;
-  });
+function withEmojis(guild, text) {
+  const app = client.application?.emojis?.cache; // kept fresh by loadEmojis
   const find = name => {
     for (const list of [app, guild.emojis.cache]) {
       const found = list?.find(e => e.name === name) ?? list?.find(e => e.name.toLowerCase() === name.toLowerCase());
@@ -583,7 +699,7 @@ async function sendSay(i, channel, raw) {
   if (problem) return warn(i, problem);
   if (!raw.trim()) return warn(i, 'Message cannot be empty.');
   await deliver(i, 'Sending message', async () => {
-    const content = await withEmojis(i.guild, raw);
+    const content = withEmojis(i.guild, raw);
     if (content.length > 2000) {
       return fail(`Too long after emoji replacement (${content.length}/2000). Please shorten it or split into two.`);
     }
@@ -628,7 +744,7 @@ add('announce', 'Post an announcement in this channel', async i => {
   if (!i.appPermissions.has(needed)) return warn(i, 'Bot needs View Channel, Send Messages and Embed Links.');
   await deliver(i, 'Posting announcement', async () => {
     await i.channel.send({
-      components: [toContainer(embed(`${E.announce} Announcement`, i.options.getString('message', true)))],
+      components: [toContainer(embed(`${E.announce} Announcement`, i.options.getString('message', true).replace(/\\n/g, '\n')).setTimestamp())],
       flags: MessageFlags.IsComponentsV2
     });
     return success(`${E.verify} Posted!`, 'Announcement has been sent to the channel.');
@@ -641,7 +757,7 @@ add('slowmode', 'Set the slowmode for this channel', async i => {
   const seconds = i.options.getInteger('seconds', true);
   await deliver(i, 'Applying', async () => {
     await i.channel.setRateLimitPerUser(seconds);
-    return success(`${E.verify} Slowmode`, seconds ? `Set to **${seconds}s**` : 'Slowmode disabled');
+    return success(`${E.verify} Slowmode`, seconds ? `${E.arrow} Set to **${seconds}s**` : `${E.arrow} Slowmode disabled`);
   });
 }, c => c.addIntegerOption(o => o.setName('seconds').setDescription('0 to disable').setRequired(true).setMinValue(0).setMaxValue(21600)),
 PermissionFlagsBits.ManageChannels);
@@ -656,7 +772,7 @@ function addLock(name, description, value, message) {
       // When locking, allow the bot itself to still send messages
       if (value === false) await i.channel.permissionOverwrites.edit(client.user, { SendMessages: true });
       await i.channel.permissionOverwrites.edit(i.guild.roles.everyone, { SendMessages: value });
-      return success(message(), `Changed by ${i.user.username}`);
+      return success(message(), `${E.arrow} Changed by ${i.user.username}`).setTimestamp();
     });
   }, null, PermissionFlagsBits.ManageChannels);
 }
@@ -682,7 +798,6 @@ const TICKET_TYPES = {
   order: {
     label: 'Order',
     get emoji() { return SHOP.emojis.money; },
-    color: SHOP.color,
     short: 'order',
     description: 'Purchase a product or service',
     intro: [
@@ -697,7 +812,6 @@ const TICKET_TYPES = {
   support: {
     label: 'Support',
     get emoji() { return SHOP.emojis.arrow; },
-    color: GREEN,
     short: 'support',
     description: 'Questions or issues with an order',
     intro: [
@@ -710,7 +824,6 @@ const TICKET_TYPES = {
   partner: {
     label: 'Partnership',
     get emoji() { return SHOP.emojis.world; },
-    color: COLOR,
     short: 'partner',
     description: 'Partner with our shop',
     intro: [
@@ -722,12 +835,14 @@ const TICKET_TYPES = {
     ]
   }
 };
+
 // Images are downloaded and re-uploaded so Discord CDN links don't expire
 const MAX_IMAGE = 8 * 1024 * 1024;
+const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const imageCache = new Map();
 async function downloadImage(url) {
   if (imageCache.has(url)) return imageCache.get(url);
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buffer = Buffer.from(await res.arrayBuffer());
   if (buffer.length > MAX_IMAGE) throw new Error('Image is too large (max 8MB)');
@@ -746,7 +861,7 @@ const applyImage = (card, image = {}) => {
 function imageProblem(i) {
   const att = i.options.getAttachment('image');
   const link = i.options.getString('image_url');
-  if (att && !att.contentType?.startsWith('image/')) return 'Only images are accepted in the "image" option (PNG, JPG, GIF or WEBP).';
+  if (att && !IMAGE_TYPES[att.contentType?.split(';')[0]]) return 'Only images are accepted in the "image" option (PNG, JPG, GIF or WEBP).';
   if (att && att.size > MAX_IMAGE) return 'Image is too large (max 8MB).';
   if (link && !/^https:\/\/\S+$/i.test(link)) return 'image_url must start with https://';
   return null;
@@ -786,26 +901,27 @@ async function ticketImage(i) {
 
 // Ticket panel (Components V2): rows, image, and buttons inside a single container
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
-  const text = content => new TextDisplayBuilder().setContent(content);
   const box = new ContainerBuilder()
-    .addTextDisplayComponents(text(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
-    .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(text('Select the type of ticket you want to open.'))
-    .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(text(Object.values(TICKET_TYPES)
-      .map(t => `${t.emoji} **${t.label}** - ${t.description}`).join('\n')));
+    .addTextDisplayComponents(textBlock(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
+    .addSeparatorComponents(divider())
+    .addTextDisplayComponents(textBlock('Select the type of ticket you want to open.'))
+    .addSeparatorComponents(divider())
+    .addTextDisplayComponents(textBlock(Object.values(TICKET_TYPES)
+      .map(t => `${t.emoji} **${t.label}** — ${t.description}`).join('\n')));
   const url = image.file ? `attachment://${image.file.name}` : image.url;
   if (url) {
-    box.addSeparatorComponents(new SeparatorBuilder())
+    box.addSeparatorComponents(divider())
       .addMediaGalleryComponents(new MediaGalleryBuilder().addItems({ media: { url } }));
   }
-  box.addSeparatorComponents(new SeparatorBuilder())
+  box.addSeparatorComponents(divider())
     .addActionRowComponents(new ActionRowBuilder().addComponents(
       Object.entries(TICKET_TYPES).map(([key, t]) => new ButtonBuilder()
         .setCustomId(`ticket_open:${key}:${staffId}:${categoryId}`)
         .setLabel(t.label)
         .setEmoji(t.emoji)
-        .setStyle(ButtonStyle.Secondary))));
+        .setStyle(ButtonStyle.Secondary))))
+    .addSeparatorComponents(divider())
+    .addTextDisplayComponents(textBlock(`-# ${E.verify} ${SHOP.name} • Premium Services`));
   await channel.send({
     components: [box],
     files: image.file ? [image.file] : [],
@@ -851,9 +967,9 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   const topic = `ticket:${i.user.id}:${staffId}:${typeKey}`;
   const channels = await i.guild.channels.fetch();
   const existing = channels.find(c => c?.topic === topic);
-  if (existing) return notice(`${E.warning} You already have an open ${type.label} ticket`, `Go to <#${existing.id}>`);
+  if (existing) return notice(`${E.warning} You already have an open ${type.label} ticket`, `${E.arrow} Go to <#${existing.id}>`);
 
-  const staff = await i.guild.roles.fetch(staffId);
+  const staff = await i.guild.roles.fetch(staffId).catch(() => null);
   if (!staff) return fail('The staff role no longer exists. Please ask an admin to set up the ticket panel again.');
 
   // Bot must have all permissions it will grant to the ticket channel
@@ -875,7 +991,7 @@ async function createTicket(i, staffId, categoryId, typeKey) {
       { id: i.guild.id, deny: [PermissionFlagsBits.ViewChannel] },
       { id: i.user.id, allow: member },
       { id: staffId, allow: member },
-      { id: client.user.id, allow: [...member, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ManageChannels] }
+      { id: client.user.id, allow: [...member, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] }
     ]
   });
   try {
@@ -887,14 +1003,14 @@ async function createTicket(i, staffId, categoryId, typeKey) {
         `${withPing ? `${mentions}\n` : ''}\`${bar(percent)}\``);
 
     const message = await channel.send({
-      components: [toContainer(opening(E.warning, '.', 30, true))],
+      components: [toContainer(opening(E.warning, '.', 30, true), false)],
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { users: [i.user.id], roles: [staffId] }
     });
     await sleep(SPEED);
-    await message.edit({ components: [toContainer(opening(E.warning, '..', 65))] });
+    await message.edit({ components: [toContainer(opening(E.warning, '..', 65), false)] });
     await sleep(SPEED);
-    await message.edit({ components: [toContainer(opening(E.verify, '...', 95))] });
+    await message.edit({ components: [toContainer(opening(E.verify, '...', 95), false)] });
     await sleep(SPEED);
 
     const welcome = embed(`${SHOP.emojis.title} ${type.label} Ticket`, [
@@ -906,10 +1022,8 @@ async function createTicket(i, staffId, categoryId, typeKey) {
       `${E.lock} Click **Close Ticket** when you're done.`
     ].join('\n')).setTimestamp();
     applyImage(welcome, image);
-    const box = toContainer(welcome);
-    box.addActionRowComponents(button('ticket_close', 'Close Ticket', ButtonStyle.Danger, E.lock));
     await message.edit({
-      components: [box],
+      components: [toContainer(welcome, true, button('ticket_close', 'Close Ticket', ButtonStyle.Danger, E.lock))],
       files: image.file ? [image.file] : []
     });
   } catch (err) {
@@ -954,6 +1068,11 @@ async function handleTicketConfirm(i) {
   try {
     const frames = [3, 2, 1].map(n => embed(`${E.lock} Closing ticket`, `# ${n}`));
     await animate(i, frames, () => embed(`${E.lock} Goodbye!`, 'Deleting channel...'), 1000);
+    // Clean up the saved order state so shop.json does not grow forever
+    if (data.done[i.channelId]) {
+      delete data.done[i.channelId];
+      saveData();
+    }
     await i.channel.delete(`Closed by ${i.user.username}`);
   } finally {
     closingTicket.delete(i.channelId);
@@ -985,6 +1104,8 @@ function startStatus() {
 client.once(Events.ClientReady, async c => {
   console.log(`Online: ${c.user.tag}`);
   await loadEmojis(c.application);
+  // Pick up newly uploaded emojis without restarting the bot
+  setInterval(() => loadEmojis(c.application), 10 * 60_000);
   startStatus();
   try {
     await c.application.commands.set([...commands.values()].map(cmd => cmd.data.toJSON()));
@@ -1013,7 +1134,7 @@ client.on(Events.InteractionCreate, async i => {
     try {
       const error = fail('Something went wrong. Please check the bot\'s permissions.');
       if (i.replied || i.deferred) {
-        await i.editReply({ components: [toContainer(notice(`${E.warning} May problema...`, 'Sandali lang.'))] });
+        await i.editReply({ components: [toContainer(notice(`${E.warning} May problema...`, 'Sandali lang.'), false)] });
         await sleep(SPEED);
         await i.editReply({ components: [toContainer(error)] });
       } else {
@@ -1033,30 +1154,13 @@ client.on(Events.GuildMemberAdd, async member => {
     if (!channel?.isTextBased()) return;
 
     const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
-    const created = Math.floor(member.user.createdTimestamp / 1000);
-    const ageDays = Math.floor((Date.now() - member.user.createdTimestamp) / 86_400_000);
-    const accountType = member.user.bot ? `${E.weed} Bot`
-      : ageDays < 7 ? `${E.warning} New Account (less than 7 days old)`
-      : `${E.world} User account`;
 
-    const text = [
-      `${SHOP.emojis.verify} **Welcome to ${member.guild.name}!**`,
-      '',
-      `${SHOP.emojis.arrow} You are member **#${member.guild.memberCount}**, ${member}!`,
-      `${SHOP.emojis.money} Check out our services with \`/products\``,
-      `${SHOP.emojis.world} Open a ticket to place an order!`,
-      '',
-      `${E.verify} **Account Info**`,
-      `**Username:** ${member.user.username}`,
-      `**ID:** \`${member.id}\``,
-      `**Type:** ${accountType}`,
-      `**Account Created:** <t:${created}:F> (<t:${created}:R>)`,
-      `**Joined:** <t:${joined}:F>`,
-      '',
-      `${SHOP.emojis.warning} Please read the rules before ordering.`
-    ].join('\n');
-
-    const welcome = embed(`${SHOP.emojis.title} Welcome, New Member!`, text);
+    const welcome = embed(`${E.heart} Welcome!`, [
+      `${E.verify} ${member} just joined **${member.guild.name}**!`,
+      `${E.arrow} **Name:** ${member.user.username}`,
+      `${E.arrow} **User ID:** \`${member.id}\``,
+      `${E.star} Member **#${member.guild.memberCount}** • <t:${joined}:R>`
+    ].join('\n'));
     const files = [];
 
     if (canvasLib) {
