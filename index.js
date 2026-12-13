@@ -27,7 +27,7 @@ const SHOP = require('./shop-config');
    so you never see broken text like <:heart:123> in messages.
 
    Emoji names the bot looks for:
-   arrow, star, angry, announce, lock, heart, gcash, warning, world, verify, dollarsign, weed */
+   arrow, star, angry, announce, lock, gcash, warning, world, verify, dollarsign, weed */
 const EMOJI_IDS = {          // fallback IDs, only used if the emoji list cannot be fetched
   arrow: '1581502155947245779', star: '1578283769192775690', angry: '1577894226195128330',
   announce: '1577893959580254319', lock: '1577893646785712128', gcash: '1576823961868705936',
@@ -35,7 +35,7 @@ const EMOJI_IDS = {          // fallback IDs, only used if the emoji list cannot
   dollarsign: '1576790349190529094', weed: '1576790166385852597'
 };
 const EMOJI_UNICODE = {      // used when an emoji is not uploaded to the application
-  arrow: '➤', star: '⭐', angry: '😡', announce: '📢', lock: '🔒', heart: '💜', gcash: '💙',
+  arrow: '➤', star: '⭐', angry: '😡', announce: '📢', lock: '🔒', gcash: '💙',
   warning: '🚨', world: '🌐', verify: '✅', dollarsign: '💵', weed: '🌿'
 };
 const E = {};
@@ -44,11 +44,13 @@ for (const [name, unicode] of Object.entries(EMOJI_UNICODE)) {
 }
 
 // Aliases used by other parts of the code and by shop-config
-const ALIASES = { arrow: 'arrow', money: 'dollarsign', title: 'heart', gcash: 'gcash', warning: 'warning', verify: 'verify', world: 'world' };
+const ALIASES = { arrow: 'arrow', money: 'dollarsign', title: 'weed', gcash: 'gcash', warning: 'warning', verify: 'verify', world: 'world' };
 SHOP.emojis = SHOP.emojis ?? {};
 for (const [key, name] of Object.entries(ALIASES)) {
   Object.defineProperty(SHOP.emojis, key, { get: () => E[name], enumerable: true, configurable: true });
 }
+// :heart: now points to the weed emoji (used for all titles)
+Object.defineProperty(E, 'heart', { get: () => E.weed, enumerable: true, configurable: true });
 const fill = text => text.replace(/\{(\w+)\}/g, (_, key) => E[key] ?? '');
 
 async function loadEmojis(app) {
@@ -364,7 +366,7 @@ add('ping', 'Check the bot\'s latency', async i => {
 add('avatar', 'Show a user\'s avatar', async i => {
   const user = i.options.getUser('user') ?? i.user;
   await deliver(i, 'Fetching avatar',
-    () => embed(`${E.heart} Avatar — ${user.username}`).setImage(user.displayAvatarURL({ size: 1024 })));
+    () => embed(`${E.weed} Avatar — ${user.username}`).setImage(user.displayAvatarURL({ size: 1024 })));
 }, c => c.addUserOption(o => o.setName('user').setDescription('Whose avatar to show')));
 
 add('userinfo', 'Show info about a user', async i => {
@@ -523,7 +525,7 @@ add('done', 'Mark an order as complete in this ticket (staff only)', async i => 
       }
     }
     return success(`${E.verify} Order Complete!`,
-      `${E.arrow} **Customer:** <@${ticket.ownerId}>\n${E.arrow} **Item:** ${item}${roleNote}\n\n${E.heart} Salamat! You can now use \`/vouch\`.`);
+      `${E.arrow} **Customer:** <@${ticket.ownerId}>\n${E.arrow} **Item:** ${item}${roleNote}\n\n${E.weed} Salamat! You can now use \`/vouch\`.`);
   });
 }, c => c.addStringOption(o => o.setName('item').setDescription('What was purchased').setRequired(true).setMaxLength(200)),
 PermissionFlagsBits.ManageMessages);
@@ -567,7 +569,7 @@ add('vouch', 'Leave a review for the shop', async i => {
       // Reserve the number right away so two vouches never get the same one,
       // and give it back if sending fails so no number is skipped
       const number = data.vouches[i.guildId] = (data.vouches[i.guildId] ?? 0) + 1;
-      const card = embed(`${E.heart} Vouch #${number}`,
+      const card = embed(`${E.weed} Vouch #${number}`,
         `${E.star.repeat(stars)}  **${RATING_LABELS[stars - 1]}** (${stars}/5)`)
         .addSection(`${E.arrow} **User:** ${i.user}\n${E.arrow} **Item:** ${item}`)
         .addSection(`**Review**\n${comment}`)
@@ -587,7 +589,7 @@ add('vouch', 'Leave a review for the shop', async i => {
       }
       if (credit !== undefined) data.credits[key].shift();
       saveData();
-      return success(`${E.heart} Salamat sa vouch!`, `${E.arrow} Posted in <#${channel.id}>.`);
+      return success(`${E.weed} Salamat sa vouch!`, `${E.arrow} Posted in <#${channel.id}>.`);
     }, true);
   } finally {
     vouching.delete(key);
@@ -1155,7 +1157,7 @@ client.on(Events.GuildMemberAdd, async member => {
 
     const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
 
-    const welcome = embed(`${E.heart} Welcome!`, [
+    const welcome = embed(`${E.weed} Welcome!`, [
       `${E.verify} ${member} just joined **${member.guild.name}**!`,
       `${E.arrow} **Name:** ${member.user.username}`,
       `${E.arrow} **User ID:** \`${member.id}\``,
