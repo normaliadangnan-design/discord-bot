@@ -1116,20 +1116,21 @@ client.on(Events.GuildMemberAdd, async member => {
     
     const files = [];
 
-    if (canvasLib) {
-      try {
-        const card = await drawCard({
-          avatarUrl: avatarOf(member.user),
-          title: member.displayName,
-          subtitle: `Welcome to ${SHOP.name}!`,
-          footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
-        });
-        files.push(new AttachmentBuilder(card, { name: 'welcome.png' }));
-        welcome.setImage('attachment://welcome.png');
-      } catch (err) {
-        console.error('Welcome card error:', err.message);
-      }
-    }
+  if (canvasLib) {
+  try {
+    const avatarUrl = await avatarOf(member.user); // ✅ may await na ngayon
+    const card = await drawCard({
+      avatarUrl: avatarUrl,
+      title: member.displayName,
+      subtitle: `Welcome to ${SHOP.name}!`,
+      footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
+    });
+    files.push(new AttachmentBuilder(card, { name: 'welcome.png' }));
+    welcome.setImage('attachment://welcome.png');
+  } catch (err) {
+    console.error('Welcome card error:', err.message);
+  }
+}
 
     await channel.send({
       components: [toContainer(welcome)],
