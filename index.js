@@ -326,7 +326,20 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   return canvas.toBuffer('image/png');
 }
 
-const avatarOf = user => user.displayAvatarURL({ extension: 'png', size: 256 });
+cconst avatarOf = async (user) => {
+  try {
+    // Kung may custom avatar ang user
+    if (user.avatar) {
+      return user.displayAvatarURL({ extension: 'png', size: 256, dynamic: false });
+    } 
+    // Kung default avatar lang
+    return `https://cdn.discordapp.com/embed/avatars/${Number(user.discriminator) % 5}.png`;
+  } catch (e) {
+    console.error('Avatar fetch error:', e);
+    return `https://cdn.discordapp.com/embed/avatars/0.png`;
+  }
+};
+
 
 /* ========== Commands ========== */
 const commands = new Map();
