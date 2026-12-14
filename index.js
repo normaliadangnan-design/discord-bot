@@ -383,7 +383,6 @@ add('userinfo', 'Show info about a user', async i => {
 // ✅ Tama
 add('serverinfo', 'Show server info', async i => {
   await deliver(i, 'Fetching server info', async () => {
-   const g = await client.guilds.fetch({ guild: 1.guildId, force: true });
     const card = embed(`${E.world} ${g.name}`, [
       `${E.arrow} **Members:** ${g.approximateMemberCount ?? g.memberCount}`,
       `${E.arrow} **Created:** <t:${Math.floor(g.createdTimestamp / 1000)}:D>`,
@@ -1189,5 +1188,6 @@ process.on('unhandledRejection', err => console.error('Unhandled error:', err));
 
 client.login(DISCORD_TOKEN).catch(err => {
   console.error('Login failed:', err.message);
+
   process.exit(1);
 });
