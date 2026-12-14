@@ -20,21 +20,14 @@ try {
 
 const SHOP = require('./shop-config');
 
-/* ========== Custom emojis (Application Emojis of the bot) ==========
-   On startup (and every 10 minutes) the bot fetches your Application Emojis
-   (Developer Portal -> your app -> Emojis) and uses them by NAME.
-   If an emoji is missing there, a normal unicode emoji is used instead,
-   so you never see broken text like <:heart:123> in messages.
-
-   Emoji names the bot looks for:
-   arrow, star, angry, announce, lock, gcash, warning, world, verify, dollarsign, weed */
-const EMOJI_IDS = {          // fallback IDs, only used if the emoji list cannot be fetched
+/* ========== Custom emojis ========== */
+const EMOJI_IDS = {
   arrow: '1581502155947245779', star: '1578283769192775690', angry: '1577894226195128330',
   announce: '1577893959580254319', lock: '1577893646785712128', gcash: '1576823961868705936',
   warning: '1576823034252361860', world: '1576791994481639504', verify: '1576791687395676220',
   dollarsign: '1576790349190529094', weed: '1576790166385852597'
 };
-const EMOJI_UNICODE = {      // used when an emoji is not uploaded to the application
+const EMOJI_UNICODE = {
   arrow: '➤', star: '⭐', angry: '😡', announce: '📢', lock: '🔒', gcash: '💙',
   warning: '🚨', world: '🌐', verify: '✅', dollarsign: '💵', weed: '🌿'
 };
@@ -43,13 +36,11 @@ for (const [name, unicode] of Object.entries(EMOJI_UNICODE)) {
   E[name] = EMOJI_IDS[name] ? `<:${name}:${EMOJI_IDS[name]}>` : unicode;
 }
 
-// Aliases used by other parts of the code and by shop-config
 const ALIASES = { arrow: 'arrow', money: 'dollarsign', title: 'weed', gcash: 'gcash', warning: 'warning', verify: 'verify', world: 'world' };
 SHOP.emojis = SHOP.emojis ?? {};
 for (const [key, name] of Object.entries(ALIASES)) {
   Object.defineProperty(SHOP.emojis, key, { get: () => E[name], enumerable: true, configurable: true });
 }
-// :heart: now points to the weed emoji (used for all titles)
 Object.defineProperty(E, 'heart', { get: () => E.weed, enumerable: true, configurable: true });
 const fill = text => text.replace(/\{(\w+)\}/g, (_, key) => E[key] ?? '');
 
@@ -61,7 +52,7 @@ async function loadEmojis(app) {
       const found = list.find(e => e.name === name);
       if (found) E[name] = found.toString();
       else {
-        E[name] = EMOJI_UNICODE[name]; // never keep a stale ID that Discord cannot render
+        E[name] = EMOJI_UNICODE[name];
         missing.push(name);
       }
     }
@@ -79,17 +70,39 @@ if (!DISCORD_TOKEN) {
   process.exit(1);
 }
 
-// GuildMembers (privileged) is only needed for the welcome event
 const intents = [GatewayIntentBits.Guilds];
 if (WELCOME_CHANNEL_ID) intents.push(GatewayIntentBits.GuildMembers);
 const client = new Client({ intents });
 
 /* ========== Helpers ========== */
-const SPEED = 300; // animation speed in ms (lower = faster)
+const SPEED = 300;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Card = simple description of a message. It is turned into a Components V2
-// container (no color strip) with a title, dividers, sections and a footer.
+const MAX_IMAGE = 8 * 1024 * 1024;
+const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const imageCache = new Map();
+
+async function downloadImage(url) {
+  if (imageCache.has(url)) return imageCache.get(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.length > MAX_IMAGE) throw new Error('Image is too large (max 8MB)');
+  if (imageCache.size >= 5) imageCache.delete(imageCache.keys().next().value);
+  imageCache.set(url, buffer);
+  return buffer;
+}
+
+function safeRole(guild, role) {
+  const DANGEROUS = [
+    'Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageMessages',
+    'ManageWebhooks', 'ManageNicknames', 'ManageThreads', 'ManageEvents',
+    'ManageGuildExpressions', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone'
+  ].map(name => PermissionFlagsBits[name]);
+  return Boolean(role) && role.id !== guild.id && !role.managed && role.editable &&
+    !DANGEROUS.some(flag => role.permissions.has(flag, false));
+}
+
 class Card {
   constructor(title, text) {
     this.title = title;
@@ -117,11 +130,8 @@ const bar = percent => {
 const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 const textBlock = content => new TextDisplayBuilder().setContent(content);
 
-// Card -> ContainerBuilder
-// dressed = false is used for animation frames (compact, no footer)
 const toContainer = (card, dressed = true, row = null) => {
   const box = new ContainerBuilder();
-  // Components V2 allows 4000 characters of text per message in total
   let budget = 3800;
   const take = content => {
     const out = content.length > budget ? `${content.slice(0, Math.max(budget - 1, 0))}…` : content;
@@ -149,7 +159,6 @@ const toContainer = (card, dressed = true, row = null) => {
     if (card.text) add(card.text);
   }
 
-  // Many sections would hit the 40-component limit, so group them if needed
   const per = Math.max(1, Math.ceil(card.sections.length / 12));
   const groups = [];
   for (let n = 0; n < card.sections.length; n += per) groups.push(card.sections.slice(n, n + per).join('\n\n'));
@@ -171,8 +180,6 @@ const toContainer = (card, dressed = true, row = null) => {
   return box;
 };
 
-// Animation: edits a message one frame at a time.
-// "final" can be a Card, an object { card, row } (row = button row), or a function returning either.
 async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
   const flags = MessageFlags.IsComponentsV2 | (ephemeral ? MessageFlags.Ephemeral : 0);
   await i.reply({ components: [toContainer(frames[0], false)], flags });
@@ -187,13 +194,11 @@ async function animate(i, frames, final, delay = SPEED, ephemeral = false) {
   await i.editReply({ components: [toContainer(card, true, row)] });
 }
 
-// Standard loading animation for most commands
 const loadingFrames = label => [35, 80].map((p, n) =>
   embed(`${n === 0 ? E.warning : E.verify} ${label}${'.'.repeat(n + 1)}`, `\`${bar(p)}\` ${p}%`));
 const deliver = (i, label, final, ephemeral = false) =>
   animate(i, loadingFrames(label), final, SPEED, ephemeral);
 
-// Animated ephemeral error message
 const warn = (i, text) => deliver(i, 'Checking', fail(text), true);
 
 /* ========== Canvas card (welcome) ========== */
@@ -221,7 +226,6 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
 
-  // Background
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#06030d');
   bg.addColorStop(0.55, '#170a33');
@@ -234,7 +238,6 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   roundRect(ctx, 0, 0, W, H, 36);
   ctx.clip();
 
-  // Soft glows
   const glowA = ctx.createRadialGradient(W - 120, 30, 10, W - 120, 30, 320);
   glowA.addColorStop(0, 'rgba(192,132,252,0.35)');
   glowA.addColorStop(1, 'rgba(192,132,252,0)');
@@ -246,7 +249,6 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   ctx.fillStyle = glowB;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle diagonal lines
   ctx.strokeStyle = 'rgba(255,255,255,0.035)';
   ctx.lineWidth = 2;
   for (let x = -H; x < W; x += 36) {
@@ -257,13 +259,11 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   }
   ctx.restore();
 
-  // Border
   roundRect(ctx, 2, 2, W - 4, H - 4, 34);
   ctx.strokeStyle = 'rgba(255,255,255,0.14)';
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Avatar with glow ring
   const size = 210;
   const cx = 60 + size / 2;
   const cy = H / 2;
@@ -298,7 +298,6 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   ctx.arc(cx, cy, size / 2 + 3, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Text
   const x = 330;
   const maxW = W - x - 50;
   ctx.textAlign = 'left';
@@ -310,14 +309,12 @@ async function drawCard({ avatarUrl, title, subtitle, footer, accent = '#c084fc'
   ctx.font = '600 31px sans-serif';
   ctx.fillText(fitText(ctx, subtitle, maxW), x, 182);
 
-  // Divider line
   const line = ctx.createLinearGradient(x, 0, x + maxW, 0);
   line.addColorStop(0, 'rgba(255,255,255,0.35)');
   line.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = line;
   ctx.fillRect(x, 205, maxW, 2);
 
-  // Footer pill
   ctx.font = '25px sans-serif';
   const label = fitText(ctx, footer, maxW - 50);
   const pillW = ctx.measureText(label).width + 44;
@@ -384,7 +381,8 @@ add('userinfo', 'Show info about a user', async i => {
 }, c => c.addUserOption(o => o.setName('user').setDescription('Target user')));
 
 add('serverinfo', 'Show server info', async i => {
-  await deliver(i, 'Fetching server info', async () => {
+  await deliver(i, 'Fetching server info', async () =>
+
     const g = await client.guilds.fetch({ guild: i.guildId, force: true });
     const card = embed(`${E.world} ${g.name}`, [
       `${E.arrow} **Members:** ${g.approximateMemberCount ?? g.memberCount}`,
@@ -1138,7 +1136,6 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-}
 // Welcome: single send, with an image card and account details
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
