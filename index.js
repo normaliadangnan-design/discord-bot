@@ -1139,6 +1139,7 @@ client.on(Events.InteractionCreate, async i => {
 });
 
 // Welcome: single send, with an image card and account details
+// Welcome: single send, with an image card and account details
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
   try {
@@ -1146,13 +1147,19 @@ client.on(Events.GuildMemberAdd, async member => {
     if (!channel?.isTextBased()) return;
 
     const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
+    const created = Math.floor(member.user.createdTimestamp / 1000);
 
     const welcome = embed(`${E.weed} Welcome!`, [
       `${E.verify} ${member} just joined **${member.guild.name}**!`,
       `${E.arrow} **Name:** ${member.user.username}`,
       `${E.arrow} **User ID:** \`${member.id}\``,
+      `${E.arrow} **Account Created:** <t:${created}:D> (<t:${created}:R>)`,
       `${E.star} Member **#${member.guild.memberCount}** • <t:${joined}:R>`
     ].join('\n'));
+    
+    // ✅ THUMBNAIL — LAGING NASA MESSAGE
+    welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+    
     const files = [];
 
     if (canvasLib) {
@@ -1169,8 +1176,6 @@ client.on(Events.GuildMemberAdd, async member => {
         console.error('Welcome card error:', err.message);
       }
     }
-
-    if (!files.length) welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
 
     await channel.send({
       components: [toContainer(welcome)],
