@@ -1139,7 +1139,6 @@ client.on(Events.InteractionCreate, async i => {
 });
 
 // Welcome: single send, with an image card and account details
-// Welcome: single send, with an image card and account details
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
   try {
@@ -1148,17 +1147,16 @@ client.on(Events.GuildMemberAdd, async member => {
 
     const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
     const created = Math.floor(member.user.createdTimestamp / 1000);
+    const avatarUrl = member.user.displayAvatarURL({ size: 256 });
 
-    const welcome = embed(`${E.weed} Welcome!`, [
-      `${E.verify} ${member} just joined **${member.guild.name}**!`,
-      `${E.arrow} **Name:** ${member.user.username}`,
-      `${E.arrow} **User ID:** \`${member.id}\``,
-      `${E.arrow} **Account Created:** <t:${created}:D> (<t:${created}:R>)`,
-      `${E.star} Member **#${member.guild.memberCount}** • <t:${joined}:R>`
-    ].join('\n'));
-    
-    // ✅ THUMBNAIL — LAGING NASA MESSAGE
-    welcome.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+    // ✅ WALANG MAIN TEXT — lahat nasa sections para LUMABAS ANG THUMBNAIL
+    const welcome = embed(`${E.weed} Welcome!`, null)
+      .addSection(`${E.verify} ${member} just joined **${member.guild.name}**!`)
+      .addSection(`${E.arrow} **Name:** ${member.user.username}`)
+      .addSection(`${E.arrow} **User ID:** \`${member.id}\``)
+      .addSection(`${E.arrow} **Account Created:** <t:${created}:D> (<t:${created}:R>)`)
+      .addSection(`${E.star} Member **#${member.guild.memberCount}** • <t:${joined}:R>`)
+      .setThumbnail(avatarUrl);
     
     const files = [];
 
