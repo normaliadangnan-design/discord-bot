@@ -1139,52 +1139,7 @@ client.on(Events.InteractionCreate, async i => {
 });
 
 // Welcome: single send, with an image card and account details
-client.on(Events.GuildMemberAdd, async member => {
-  if (!WELCOME_CHANNEL_ID) return;
-  try {
-    const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID);
-    if (!channel?.isTextBased()) return;
-
-    const joined = Math.floor((member.joinedTimestamp ?? Date.now()) / 1000);
-    const created = Math.floor(member.user.createdTimestamp / 1000);
-    const avatarUrl = member.user.displayAvatarURL({ size: 256 });
-
-    // ✅ WALANG MAIN TEXT — lahat nasa sections para LUMABAS ANG THUMBNAIL
-    const welcome = embed(`${E.weed} Welcome!`, null)
-      .addSection(`${E.verify} ${member} just joined **${member.guild.name}**!`)
-      .addSection(`${E.arrow} **Name:** ${member.user.username}`)
-      .addSection(`${E.arrow} **User ID:** \`${member.id}\``)
-      .addSection(`${E.arrow} **Account Created:** <t:${created}:D> (<t:${created}:R>)`)
-      .addSection(`${E.star} Member **#${member.guild.memberCount}** • <t:${joined}:R>`)
-      .setThumbnail(avatarUrl);
-    
-    const files = [];
-
-    if (canvasLib) {
-      try {
-        const card = await drawCard({
-          avatarUrl: avatarOf(member.user),
-          title: member.displayName,
-          subtitle: `Welcome to ${SHOP.name}!`,
-          footer: `Member #${member.guild.memberCount} • ${member.guild.name}`
-        });
-        files.push(new AttachmentBuilder(card, { name: 'welcome.png' }));
-        welcome.setImage('attachment://welcome.png');
-      } catch (err) {
-        console.error('Welcome card error:', err.message);
-      }
-    }
-
-    await channel.send({
-      components: [toContainer(welcome)],
-      files,
-      flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { users: [member.id] }
-    });
-  } catch (err) {
-    console.error('Welcome error:', err.message);
-  }
-});
+const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID);
 
 client.on(Events.Error, err => console.error('Client error:', err));
 process.on('unhandledRejection', err => console.error('Unhandled error:', err));
