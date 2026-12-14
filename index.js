@@ -383,7 +383,7 @@ add('userinfo', 'Show info about a user', async i => {
 // ✅ Tama
 add('serverinfo', 'Show server info', async i => {
   await deliver(i, 'Fetching server info', async () => {
-    const g = await client.guilds.fetch(i.guildId, { force: true });
+   const g = await client.guilds.fetch({ guild: 1.guildId, force: true });
     const card = embed(`${E.world} ${g.name}`, [
       `${E.arrow} **Members:** ${g.approximateMemberCount ?? g.memberCount}`,
       `${E.arrow} **Created:** <t:${Math.floor(g.createdTimestamp / 1000)}:D>`,
