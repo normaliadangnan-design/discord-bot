@@ -393,7 +393,6 @@ add('serverinfo', 'Show server info', async i => {
   });
 });
 
-
 /* ========== Shop data (orders and vouches) ========== */
 const DATA_DIR = path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'shop.json');
@@ -404,7 +403,6 @@ function loadData() {
     return { ...empty, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
   } catch (err) {
     if (err.code === 'ENOENT') return empty;
-    // Corrupted file: stop instead of overwriting it with blank data
     console.error(`Cannot read ${DATA_FILE}: ${err.message}\nFix or restore the file, then start the bot again.`);
     process.exit(1);
   }
@@ -417,7 +415,6 @@ function saveData() {
   fs.renameSync(`${DATA_FILE}.tmp`, DATA_FILE);
 }
 
-// Read the topic of a ticket channel (returns null if not a ticket)
 function ticketInfo(channel) {
   const [tag, ownerId, staffId, type] = (channel?.topic ?? '').split(':');
   return tag === 'ticket' ? { ownerId, staffId, type } : null;
@@ -426,7 +423,6 @@ const isStaff = (i, ticket) => i.member.roles.cache.has(ticket.staffId) ||
   i.memberPermissions.has(PermissionFlagsBits.ManageChannels);
 
 /* ========== Shop commands ========== */
-// Extra products on top of the ones in shop-config.js
 const EXTRA_PRODUCTS = [
   {
     name: 'GIVEAWAY BOT SETUP',
@@ -502,7 +498,6 @@ add('done', 'Mark an order as complete in this ticket (staff only)', async i => 
   if (data.done[i.channelId]) return warn(i, 'This order is already marked as done.');
   const item = i.options.getString('item', true);
 
-  // Save immediately before the animation to prevent duplicates
   const key = `${i.guildId}:${ticket.ownerId}`;
   data.done[i.channelId] = true;
   (data.credits[key] ??= []).push(item);
@@ -559,13 +554,10 @@ add('vouch', 'Leave a review for the shop', async i => {
       if (!channel.permissionsFor(i.guild.members.me)?.has(needed)) {
         return fail('Bot needs View Channel, Send Messages, Embed Links and Attach Files in the vouch channel.');
       }
-      // Re-upload the image so it doesn't expire when the Discord CDN link does
       const photo = new AttachmentBuilder(await downloadImage(proof.url), { name: `proof.${ext}` });
-      const credit = data.credits[key]?.[0]; // may be undefined
+      const credit = data.credits[key]?.[0];
       const item = credit ?? (isCustomer ? 'Customer (no item on record)' : 'No order on record');
 
-      // Reserve the number right away so two vouches never get the same one,
-      // and give it back if sending fails so no number is skipped
       const number = data.vouches[i.guildId] = (data.vouches[i.guildId] ?? 0) + 1;
       const card = embed(`${E.weed} Vouch #${number}`,
         `${E.star.repeat(stars)}  **${RATING_LABELS[stars - 1]}** (${stars}/5)`)
@@ -609,7 +601,6 @@ add('clear', 'Delete messages in bulk', async i => {
 }, c => c.addIntegerOption(o => o.setName('amount').setDescription('1 to 100').setRequired(true).setMinValue(1).setMaxValue(100)),
 PermissionFlagsBits.ManageMessages);
 
-// Safety check: cannot target yourself, the bot, or someone with an equal/higher role
 async function getTarget(i) {
   const user = i.options.getUser('user', true);
   const member = await i.guild.members.fetch(user.id).catch(() => null);
@@ -622,7 +613,6 @@ async function getTarget(i) {
   return { user, member, problem };
 }
 
-// "check" is the GuildMember property: moderatable, kickable or bannable
 function addModeration(name, description, permission, check, style, action, extra) {
   add(name, description, async i => {
     const { user, member, problem } = await getTarget(i);
@@ -669,9 +659,8 @@ addModeration('ban', 'Ban a user', PermissionFlagsBits.BanMembers, 'bannable',
   async (i, member, reason) => { await member.ban({ reason }); return 'User banned'; });
 
 /* ----- /say ----- */
-// Converts :name: to actual emojis (bot emojis first, then server emojis)
 function withEmojis(guild, text) {
-  const app = client.application?.emojis?.cache; // kept fresh by loadEmojis
+  const app = client.application?.emojis?.cache;
   const find = name => {
     for (const list of [app, guild.emojis.cache]) {
       const found = list?.find(e => e.name === name) ?? list?.find(e => e.name.toLowerCase() === name.toLowerCase());
@@ -679,12 +668,10 @@ function withEmojis(guild, text) {
     }
     return Object.hasOwn(E, name) ? E[name] : null;
   };
-  // Leave already-formatted emojis and timestamps untouched
   return text.replace(/(<(?:a?:\w+:\d+|t:-?\d+(?::\w)?)>)|:(\w{2,32}):/g,
     (match, whole, name) => whole ?? find(name) ?? match);
 }
 
-// Validates the target channel (returns an error string or null)
 function sayProblem(i, channel) {
   if (!channel?.isTextBased()) return 'That channel cannot receive messages.';
   const send = channel.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages;
@@ -713,9 +700,7 @@ add('say', 'Send a message as the bot', async i => {
   const message = i.options.getString('message');
   const problem = sayProblem(i, channel);
   if (problem) return warn(i, problem);
-  // If a message is provided, \n becomes a real newline
   if (message !== null) return sendSay(i, channel, message.replace(/\\n/g, '\n'));
-  // No message: open a large text box for multi-line input
   await i.showModal(new ModalBuilder()
     .setCustomId(`say:${channel.id}`)
     .setTitle('Bot Message')
@@ -769,7 +754,6 @@ function addLock(name, description, value, message) {
     }
     if (i.channel.type !== ChannelType.GuildText) return warn(i, 'This command only works in text channels.');
     await deliver(i, 'Applying', async () => {
-      // When locking, allow the bot itself to still send messages
       if (value === false) await i.channel.permissionOverwrites.edit(client.user, { SendMessages: true });
       await i.channel.permissionOverwrites.edit(i.guild.roles.everyone, { SendMessages: value });
       return success(message(), `${E.arrow} Changed by ${i.user.username}`).setTimestamp();
@@ -782,16 +766,6 @@ addLock('unlock', 'Unlock this channel', null, () => `${E.verify} Channel unlock
 /* ========== Ticket system ========== */
 const button = (id, label, style, emoji) => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setEmoji(emoji));
-
-// The customer role is never auto-assigned if it has any of these permissions
-const DANGEROUS = [
-  'Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageMessages',
-  'ManageWebhooks', 'ManageNicknames', 'ManageThreads', 'ManageEvents',
-  'ManageGuildExpressions', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone'
-].map(name => PermissionFlagsBits[name]);
-
-const safeRole = (guild, role) => Boolean(role) && role.id !== guild.id && !role.managed && role.editable &&
-  !DANGEROUS.some(flag => role.permissions.has(flag, false));
 
 /* ----- Ticket types (Order / Support / Partnership) ----- */
 const TICKET_TYPES = {
@@ -828,20 +802,6 @@ const TICKET_TYPES = {
   }
 };
 
-// Images are downloaded and re-uploaded so Discord CDN links don't expire
-const MAX_IMAGE = 8 * 1024 * 1024;
-const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
-const imageCache = new Map();
-async function downloadImage(url) {
-  if (imageCache.has(url)) return imageCache.get(url);
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.length > MAX_IMAGE) throw new Error('Image is too large (max 8MB)');
-  if (imageCache.size >= 5) imageCache.delete(imageCache.keys().next().value);
-  imageCache.set(url, buffer);
-  return buffer;
-}
 const extOf = text => (String(text).match(/\.(png|jpe?g|gif|webp)(\?|$)/i)?.[1] ?? 'png').toLowerCase();
 const applyImage = (card, image = {}) => {
   if (image.file) card.setImage(`attachment://${image.file.name}`);
@@ -849,7 +809,6 @@ const applyImage = (card, image = {}) => {
   return card;
 };
 
-// Validates image options before starting (returns an error string or null)
 function imageProblem(i) {
   const att = i.options.getAttachment('image');
   const link = i.options.getString('image_url');
@@ -859,7 +818,6 @@ function imageProblem(i) {
   return null;
 }
 
-// Resolve the image from options or from PANEL_IMAGE_URL in .env
 async function resolveImage(i) {
   const att = i.options.getAttachment('image');
   if (att) {
@@ -869,7 +827,6 @@ async function resolveImage(i) {
   return link ? { url: link } : {};
 }
 
-// Grab the panel image to reuse inside the ticket channel
 async function ticketImage(i) {
   const url = i.message?.components?.[0]?.components
     ?.find(c => c.type === ComponentType.MediaGallery)?.items?.[0]?.media?.url;
@@ -891,7 +848,6 @@ async function ticketImage(i) {
   return { url };
 }
 
-// Ticket panel (Components V2): rows, image, and buttons inside a single container
 async function sendTicketPanel(channel, { staffId, categoryId, image }) {
   const box = new ContainerBuilder()
     .addTextDisplayComponents(textBlock(`### ${SHOP.emojis.title} ${SHOP.name} TICKET`))
@@ -951,7 +907,7 @@ add('setup-ticket', 'Set up the ticket panel (Order, Support, Partnership)', asy
   .addStringOption(o => o.setName('image_url').setDescription('Image or GIF link (https://...)').setMaxLength(500)),
 PermissionFlagsBits.Administrator);
 
-const openingTicket = new Set(); // prevent double tickets from rapid button clicks
+const openingTicket = new Set();
 const closingTicket = new Set();
 
 async function createTicket(i, staffId, categoryId, typeKey) {
@@ -964,7 +920,6 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   const staff = await i.guild.roles.fetch(staffId).catch(() => null);
   if (!staff) return fail('The staff role no longer exists. Please ask an admin to set up the ticket panel again.');
 
-  // Bot must have all permissions it will grant to the ticket channel
   const needed = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'EmbedLinks', 'ManageChannels', 'UseApplicationCommands'];
   if (!i.guild.members.me.permissions.has(needed.map(name => PermissionFlagsBits[name]))) {
     return fail('Bot is missing permissions. Required: View Channels, Send Messages, Read Message History, Embed Links, Manage Channels and Use Application Commands.');
@@ -989,7 +944,6 @@ async function createTicket(i, staffId, categoryId, typeKey) {
   try {
     const image = await ticketImage(i);
     const mentions = `<@${i.user.id}> <@&${staffId}>`;
-    // Components V2 messages cannot have "content", so the ping lives inside the first card
     const opening = (emoji, dots, percent, withPing = false) =>
       embed(`${emoji} Opening ${type.label} ticket${dots}`,
         `${withPing ? `${mentions}\n` : ''}\`${bar(percent)}\``);
@@ -1017,7 +971,6 @@ async function createTicket(i, staffId, categoryId, typeKey) {
       files: image.file ? [image.file] : []
     });
   } catch (err) {
-    // Delete the half-created ticket so the user can try again
     await channel.delete('Ticket setup failed').catch(console.error);
     throw err;
   }
@@ -1037,7 +990,6 @@ async function handleTicketOpen(i, typeKey, staffId, categoryId) {
   }
 }
 
-// Can close: ticket owner, staff, or anyone with Manage Channels
 function ticketAccess(i) {
   const ticket = ticketInfo(i.channel);
   return Boolean(ticket) && (ticket.ownerId === i.user.id || isStaff(i, ticket));
@@ -1058,7 +1010,6 @@ async function handleTicketConfirm(i) {
   try {
     const frames = [3, 2, 1].map(n => embed(`${E.lock} Closing ticket`, `# ${n}`));
     await animate(i, frames, () => embed(`${E.lock} Goodbye!`, 'Deleting channel...'), 1000);
-    // Clean up the saved order state so shop.json does not grow forever
     if (data.done[i.channelId]) {
       delete data.done[i.channelId];
       saveData();
@@ -1087,14 +1038,13 @@ function startStatus() {
   let index = 0;
   const update = () => client.user.setPresence({ status: 'online', activities: [statuses[index++ % statuses.length]] });
   update();
-  setInterval(update, 20_000); // don't go too fast — there's a rate limit
+  setInterval(update, 20_000);
 }
 
 /* ========== Events ========== */
 client.once(Events.ClientReady, async c => {
   console.log(`Online: ${c.user.tag}`);
   await loadEmojis(c.application);
-  // Pick up newly uploaded emojis without restarting the bot
   setInterval(() => loadEmojis(c.application), 10 * 60_000);
   startStatus();
   try {
@@ -1113,14 +1063,12 @@ client.on(Events.InteractionCreate, async i => {
     if (i.isModalSubmit()) return await handleModal(i);
     const command = commands.get(i.commandName);
     if (!command) return;
-    // Double-check the user's permissions
     if (command.permission && !i.memberPermissions.has(command.permission)) {
       return await warn(i, 'You do not have permission to use this command.');
     }
     await command.run(i);
   } catch (err) {
     console.error(`Error in ${label}:`, err);
-    // Show an animated error, replacing any loading message already shown
     try {
       const error = fail('Something went wrong. Please check the bot\'s permissions.');
       if (i.replied || i.deferred) {
@@ -1136,7 +1084,6 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-// Welcome: single send, with an image card and account details
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
   try {
@@ -1182,12 +1129,10 @@ client.on(Events.GuildMemberAdd, async member => {
   }
 });
 
-
 client.on(Events.Error, err => console.error('Client error:', err));
 process.on('unhandledRejection', err => console.error('Unhandled error:', err));
 
 client.login(DISCORD_TOKEN).catch(err => {
   console.error('Login failed:', err.message);
-
   process.exit(1);
 });
