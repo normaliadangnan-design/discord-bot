@@ -1138,6 +1138,7 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
+}
 // Welcome: single send, with an image card and account details
 client.on(Events.GuildMemberAdd, async member => {
   if (!WELCOME_CHANNEL_ID) return;
